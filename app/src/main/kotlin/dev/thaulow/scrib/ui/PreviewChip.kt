@@ -59,6 +59,11 @@ internal val CHIP_MAX_WIDTH = 200.dp
 /** How far past a button's edge the finger has to travel before its promoted action takes over. */
 internal val PROMOTE_SWIPE_THRESHOLD = 24.dp
 
+/** Corner icon marking a button that has a promoted action. */
+private val PROMOTED_ICON_SIZE = 12.dp
+private val PROMOTED_ICON_INSET = 4.dp
+private const val PROMOTED_ICON_ALPHA = 0.35f
+
 internal enum class PromoteDirection { UP, DOWN }
 
 /**
@@ -68,6 +73,7 @@ internal enum class PromoteDirection { UP, DOWN }
 internal data class PromotedAction(
   val label: String,
   val contentDescription: String,
+  val icon: ImageVector,
   val direction: PromoteDirection,
   val onInvoke: () -> Unit,
 )
@@ -225,6 +231,18 @@ internal fun BarButton(
       contentDescription = null,
       tint = tint,
     )
+    if (spec.promoted != null) {
+      Icon(
+        imageVector = spec.promoted.icon,
+        contentDescription = null,
+        modifier =
+          Modifier
+            .align(Alignment.TopEnd)
+            .padding(PROMOTED_ICON_INSET)
+            .size(PROMOTED_ICON_SIZE),
+        tint = LocalContentColor.current.copy(alpha = PROMOTED_ICON_ALPHA),
+      )
+    }
   }
 }
 
