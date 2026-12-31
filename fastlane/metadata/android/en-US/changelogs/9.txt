@@ -1,0 +1,4 @@
+Cut button: cuts the selection, or the whole note when nothing is selected. Append has moved: swipe up off the Replace button.
+Select the whole line: swipe up off the Select word button.
+Clear undo history: swipe down off the Clear button. Your note is kept.
+Fixed: swiping down off Down now also works with the keyboard hidden.
