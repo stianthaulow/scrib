@@ -25,5 +25,16 @@ jobs:
       - name: Build
         run: ./gradlew assembleDebug
 
+      # Release builds are shrunk by R8, which can fail where a debug build does not.
+      # Signed with a throwaway key, as pull requests have no access to the real one.
+      - name: Build release
+        env:
+          SIGNING_PASSWORD: ci-throwaway
+        run: |
+          keytool -genkeypair -keystore app/scrib-upload.jks -alias scrib \
+            -storepass "$SIGNING_PASSWORD" -keypass "$SIGNING_PASSWORD" \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=ci
+          ./gradlew assembleRelease
+
       - name: Unit tests
         run: ./gradlew test

@@ -33,11 +33,14 @@ jobs:
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
 
-      - name: Rename APK with version
+      - name: Rename APK and R8 mapping with version
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           mv app/build/outputs/apk/release/app-release.apk \
              app/build/outputs/apk/release/Scrib-${VERSION}.apk
+          # Needed to read stack traces from this build (retrace).
+          gzip -c app/build/outputs/mapping/release/mapping.txt \
+             > app/build/outputs/mapping/release/Scrib-${VERSION}-mapping.txt.gz
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
@@ -46,3 +49,4 @@ jobs:
           files: |
             app/build/outputs/apk/release/Scrib-*.apk
             app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/Scrib-*-mapping.txt.gz
