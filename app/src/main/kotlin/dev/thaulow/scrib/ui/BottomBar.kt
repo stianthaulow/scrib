@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -60,6 +61,7 @@ fun BottomBar(
   canRedo: Boolean,
   onToggleKeyboard: () -> Unit,
   onClear: () -> Unit,
+  onClearHistory: () -> Unit,
   onCopy: () -> Unit,
   onShare: () -> Unit,
   onReplace: () -> Unit,
@@ -154,6 +156,14 @@ fun BottomBar(
         onInvoke = onClear,
         icon = Icons.Filled.Delete,
         interactionSource = interactionSources[6],
+        promoted =
+          PromotedAction(
+            label = "Clear history",
+            contentDescription = "Clear undo history",
+            icon = Icons.Filled.History,
+            direction = PromoteDirection.DOWN,
+            onInvoke = onClearHistory,
+          ),
       ),
       BarButtonSpec(
         label = "Undo",

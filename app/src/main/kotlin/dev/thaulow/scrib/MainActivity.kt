@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -51,6 +52,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.UndoStackRepository
 import dev.thaulow.scrib.ui.BottomBar
+import dev.thaulow.scrib.ui.ClearHistoryDialog
 import dev.thaulow.scrib.ui.IncomingTextDialog
 import dev.thaulow.scrib.ui.ScribTheme
 import java.io.File
@@ -221,6 +223,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
   val pendingShare = viewModel.pendingShareFlow.collectAsStateWithLifecycle().value
   val pendingTextSource = viewModel.pendingTextSourceFlow.collectAsStateWithLifecycle().value
   var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+  var confirmClearHistory by rememberSaveable { mutableStateOf(false) }
 
   LaunchedEffect(Unit) {
     focusRequester.requestFocus()
@@ -267,6 +270,14 @@ private fun EditorScreen(viewModel: MainViewModel) {
     }
   }
 
+  val onClearHistory: () -> Unit = {
+    if (viewModel.canUndo || viewModel.canRedo) {
+      confirmClearHistory = true
+    } else {
+      Toast.makeText(context, "No history to clear", Toast.LENGTH_SHORT).show()
+    }
+  }
+
   Column(
     modifier =
       Modifier
@@ -302,6 +313,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
       canRedo = viewModel.canRedo,
       onToggleKeyboard = onToggleKeyboard,
       onClear = viewModel::clear,
+      onClearHistory = onClearHistory,
       onCopy = onCopy,
       onShare = onShare,
       onReplace = onReplace,
@@ -319,6 +331,18 @@ private fun EditorScreen(viewModel: MainViewModel) {
         Modifier
           .navigationBarsPadding()
           .imePadding(),
+    )
+  }
+
+  // After process death the dialog is restored before the history has loaded; wait for it.
+  if (confirmClearHistory && (viewModel.canUndo || viewModel.canRedo)) {
+    ClearHistoryDialog(
+      onConfirm = {
+        viewModel.clearHistory()
+        // Also recomposes the bar: canUndo and canRedo are not Compose state.
+        confirmClearHistory = false
+      },
+      onDismiss = { confirmClearHistory = false },
     )
   }
 
