@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -63,6 +64,7 @@ fun BottomBar(
   onToggleKeyboard: () -> Unit,
   onClear: () -> Unit,
   onClearHistory: () -> Unit,
+  onCut: () -> Unit,
   onCopy: () -> Unit,
   onShare: () -> Unit,
   onReplace: () -> Unit,
@@ -88,19 +90,27 @@ fun BottomBar(
   val specs: List<BarButtonSpec> =
     listOf(
       BarButtonSpec(
-        label = "Append clipboard",
-        contentDescription = "Append clipboard to note",
-        enabled = true,
-        onInvoke = onAppend,
-        icon = Icons.Filled.PostAdd,
-        interactionSource = interactionSources[0],
-      ),
-      BarButtonSpec(
         label = "Replace with clipboard",
         contentDescription = "Replace note with clipboard",
         enabled = true,
         onInvoke = onReplace,
         icon = Icons.Filled.ContentPaste,
+        interactionSource = interactionSources[0],
+        promoted =
+          PromotedAction(
+            label = "Append clipboard",
+            contentDescription = "Append clipboard to note",
+            icon = Icons.Filled.PostAdd,
+            direction = PromoteDirection.UP,
+            onInvoke = onAppend,
+          ),
+      ),
+      BarButtonSpec(
+        label = "Cut to clipboard",
+        contentDescription = "Cut note to clipboard",
+        enabled = true,
+        onInvoke = onCut,
+        icon = Icons.Filled.ContentCut,
         interactionSource = interactionSources[1],
       ),
       BarButtonSpec(

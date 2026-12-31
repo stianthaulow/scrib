@@ -250,6 +250,13 @@ private fun EditorScreen(viewModel: MainViewModel) {
     manager.setPrimaryClip(ClipData.newPlainText("Scrib", viewModel.value.selectionOrAll()))
   }
 
+  val onCut: () -> Unit = {
+    if (viewModel.value.text.isNotEmpty()) {
+      onCopy() // before removing the text, so a failed copy cannot lose it
+      viewModel.cut()
+    }
+  }
+
   val onShare: () -> Unit = { shareText(context, viewModel.value.selectionOrAll()) }
 
   val onReplace: () -> Unit = {
@@ -314,6 +321,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
       onToggleKeyboard = onToggleKeyboard,
       onClear = viewModel::clear,
       onClearHistory = onClearHistory,
+      onCut = onCut,
       onCopy = onCopy,
       onShare = onShare,
       onReplace = onReplace,
