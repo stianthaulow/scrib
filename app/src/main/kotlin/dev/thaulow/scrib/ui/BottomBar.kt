@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.ShortText
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -75,6 +76,7 @@ fun BottomBar(
   onMoveLineUp: () -> Unit,
   onMoveLineDown: () -> Unit,
   onSelectWord: () -> Unit,
+  onSelectLine: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val scope = rememberCoroutineScope()
@@ -124,6 +126,14 @@ fun BottomBar(
         onInvoke = onSelectWord,
         icon = Icons.Filled.SelectAll,
         interactionSource = interactionSources[3],
+        promoted =
+          PromotedAction(
+            label = "Select line",
+            contentDescription = "Select line",
+            icon = Icons.AutoMirrored.Filled.ShortText,
+            direction = PromoteDirection.UP,
+            onInvoke = onSelectLine,
+          ),
       ),
       BarButtonSpec(
         label = "Up",

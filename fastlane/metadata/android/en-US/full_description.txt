@@ -6,7 +6,7 @@ Features:
 
 - Share target: any app can share text directly to Scrib via Android's share sheet
 - Smart cleaning: strips trailing URLs and surrounding quotation marks automatically on share
-- Cursor controls: move left, right, up, down and select the word under the caret — no fiddling with touch handles
+- Cursor controls: move left, right, up, down and select the word under the caret, or swipe up off the Select word button for the whole line — no fiddling with touch handles
 - Clipboard actions: append, replace from clipboard, or copy the note or current selection in one tap
 - Share out: swipe up off the Copy button, or press Ctrl+Shift+S, to send the note or current selection to another app
 - Persistent undo: undo/redo history saved across restarts
