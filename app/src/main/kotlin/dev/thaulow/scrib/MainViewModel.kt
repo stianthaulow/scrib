@@ -136,6 +136,13 @@ class MainViewModel(
     setValueAndPush(TextFieldValue("", TextRange.Zero))
   }
 
+  /** Removes the selection, or the whole note when nothing is selected; matches [selectionOrAll]. */
+  fun cut() {
+    val sel = value.selection
+    if (sel.collapsed) return clear()
+    setValueAndPush(TextFieldValue(value.text.removeRange(sel.min, sel.max), TextRange(sel.min)))
+  }
+
   fun replaceWith(pasted: String) {
     val normalized = normalize(pasted)
     if (normalized == value.text) return
