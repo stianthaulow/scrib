@@ -19,8 +19,8 @@ android {
   namespace = "dev.thaulow.scrib"
   compileSdk {
     version =
-      release(36) {
-        minorApiLevel = 1
+      release(37) {
+        minorApiLevel = 2
       }
   }
 
