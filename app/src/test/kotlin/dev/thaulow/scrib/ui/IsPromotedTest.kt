@@ -1,6 +1,7 @@
 package dev.thaulow.scrib.ui
 
 import androidx.compose.ui.geometry.Rect
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,5 +74,24 @@ class IsPromotedDegenerateBoundsTest {
     // Bounds start at Rect.Zero before the first layout pass.
     assertFalse(isPromoted(Rect.Zero, PromoteDirection.UP, posY = -100f, thresholdPx = THRESHOLD))
     assertFalse(isPromoted(Rect.Zero, PromoteDirection.DOWN, posY = 100f, thresholdPx = THRESHOLD))
+  }
+}
+
+class PromoteThresholdTest {
+  @Test
+  fun `a downward swipe can finish within a gesture navigation inset`() {
+    val room = 24f
+    val threshold = promoteThreshold(PromoteDirection.DOWN, THRESHOLD, room)
+    assertTrue(isPromoted(BUTTON, PromoteDirection.DOWN, posY = BUTTON.bottom + room - 1f, thresholdPx = threshold))
+  }
+
+  @Test
+  fun `the full distance applies when there is room below`() {
+    assertEquals(THRESHOLD, promoteThreshold(PromoteDirection.DOWN, THRESHOLD, roomBelowPx = 300f))
+  }
+
+  @Test
+  fun `room below does not affect upward swipes`() {
+    assertEquals(THRESHOLD, promoteThreshold(PromoteDirection.UP, THRESHOLD, roomBelowPx = 0f))
   }
 }

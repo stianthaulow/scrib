@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -99,9 +100,17 @@ internal class BarBoundsState(
   var barWidthPx by mutableIntStateOf(0)
     private set
 
+  /** Space between the bar and the bottom of the screen. */
+  var roomBelowPx = 0f
+    private set
+
   fun reportBar(coords: LayoutCoordinates) {
     barCoords = coords
     barWidthPx = coords.size.width
+    if (coords.isAttached) {
+      val root = coords.findRootCoordinates()
+      roomBelowPx = root.size.height - root.localBoundingBoxOf(coords, clipBounds = false).bottom
+    }
     lastButtonCoords.forEachIndexed { i, bc ->
       if (bc != null && bc.isAttached && coords.isAttached) {
         tightBounds[i] = coords.localBoundingBoxOf(bc, clipBounds = false)
@@ -174,6 +183,20 @@ internal fun isPromoted(
     PromoteDirection.DOWN -> posY > rect.bottom + thresholdPx
   }
 }
+
+/**
+ * How far a swipe in [direction] has to go. With gesture navigation and no keyboard there is only
+ * about [thresholdPx] below the bar, so a downward swipe must settle for half of what is there.
+ */
+internal fun promoteThreshold(
+  direction: PromoteDirection,
+  thresholdPx: Float,
+  roomBelowPx: Float,
+): Float =
+  when (direction) {
+    PromoteDirection.UP -> thresholdPx
+    PromoteDirection.DOWN -> minOf(thresholdPx, roomBelowPx / 2f).coerceAtLeast(0f)
+  }
 
 @Composable
 internal fun BarButton(

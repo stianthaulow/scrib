@@ -279,7 +279,8 @@ fun BottomBar(
                 if (!spec.enabled) return false
                 val action = spec.promoted ?: return false
                 val rect = bounds.tightBounds.getOrNull(idx) ?: return false
-                return isPromoted(rect, action.direction, pos.y, promoteThresholdPx)
+                val threshold = promoteThreshold(action.direction, promoteThresholdPx, bounds.roomBelowPx)
+                return isPromoted(rect, action.direction, pos.y, threshold)
               }
 
               fun startPress(idx: Int?) {
