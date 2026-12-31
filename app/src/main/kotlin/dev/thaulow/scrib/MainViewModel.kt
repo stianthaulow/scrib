@@ -227,6 +227,11 @@ class MainViewModel(
     onValueChange(value.copy(selection = TextRange(start, end)))
   }
 
+  fun selectCurrentLine() {
+    val lines = selectLines(value.text, value.selection) ?: return
+    onValueChange(value.copy(selection = lines))
+  }
+
   fun flushPendingSave() {
     if (!hasPendingPersistence) return
     val success = runBlocking(Dispatchers.IO) { persist() }
@@ -284,6 +289,22 @@ class MainViewModel(
   }
 }
 
+/** The logical `\n` line(s) touched by [selection], without the line break that ends the last one. */
+private fun lineBlock(
+  text: String,
+  selection: TextRange,
+): TextRange {
+  val start = text.lastIndexOf('\n', selection.min - 1) + 1
+  val newlineAfter = text.indexOf('\n', selection.max)
+  return TextRange(start, if (newlineAfter == -1) text.length else newlineAfter)
+}
+
+/** Extends [selection] to cover its logical line(s) in full, or returns null on an empty line. */
+internal fun selectLines(
+  text: String,
+  selection: TextRange,
+): TextRange? = lineBlock(text, selection).takeUnless { it.collapsed }
+
 /**
  * Swaps the logical line(s) covered by [selection] with the neighbouring line, [delta] being -1
  * for up and +1 for down. Returns null when there is no such neighbour, i.e. the block already
@@ -301,9 +322,9 @@ internal fun moveLines(
 ): TextFieldValue? {
   if (delta != -1 && delta != 1) return null
 
-  val blockStart = text.lastIndexOf('\n', selection.min - 1) + 1
-  val newlineAfter = text.indexOf('\n', selection.max)
-  val blockEnd = if (newlineAfter == -1) text.length else newlineAfter
+  val lines = lineBlock(text, selection)
+  val blockStart = lines.start
+  val blockEnd = lines.end
   val block = text.substring(blockStart, blockEnd)
 
   val moved: String

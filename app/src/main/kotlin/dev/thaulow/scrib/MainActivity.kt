@@ -327,6 +327,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
       onMoveLineUp = { viewModel.moveLine(-1) },
       onMoveLineDown = { viewModel.moveLine(1) },
       onSelectWord = viewModel::selectCurrentWord,
+      onSelectLine = viewModel::selectCurrentLine,
       modifier =
         Modifier
           .navigationBarsPadding()
