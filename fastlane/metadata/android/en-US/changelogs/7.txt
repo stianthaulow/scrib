@@ -1,0 +1,3 @@
+Fixed notes not being saved on Android 7.
+Fixed a crash when tapping the Quick Settings tile on Android 13.
+Undo and redo are now saved if you close the app right away.
