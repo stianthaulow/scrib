@@ -320,12 +320,15 @@ private fun EditorScreen(viewModel: MainViewModel) {
   if (pendingShare != null) {
     val (dialogTitle, dialogBody) =
       when (pendingTextSource ?: TextSource.SHARE) {
-        TextSource.TILE ->
+        TextSource.TILE -> {
           "Clipboard text" to
             "You have text on the clipboard. Replace the note with it, or append it to the end?"
-        TextSource.SHARE ->
+        }
+
+        TextSource.SHARE -> {
           "Shared text" to
             "Replace the note with this text, or append it to the end?"
+        }
       }
     IncomingTextDialog(
       title = dialogTitle,

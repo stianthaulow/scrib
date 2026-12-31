@@ -12,7 +12,7 @@ class ScribTileService : TileService() {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(MainActivity.EXTRA_TILE_LAUNCH, true)
       }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       val pending =
         PendingIntent.getActivity(
           this,
@@ -22,7 +22,8 @@ class ScribTileService : TileService() {
         )
       startActivityAndCollapse(pending)
     } else {
-      @Suppress("DEPRECATION")
+      // The PendingIntent overload only exists from API 34.
+      @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
       startActivityAndCollapse(intent)
     }
   }

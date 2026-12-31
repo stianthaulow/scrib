@@ -19,8 +19,8 @@ android {
   namespace = "dev.thaulow.scrib"
   compileSdk {
     version =
-      release(36) {
-        minorApiLevel = 1
+      release(37) {
+        minorApiLevel = 2
       }
   }
 
@@ -28,8 +28,8 @@ android {
     applicationId = "dev.thaulow.scrib"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "0.1.9"
+    versionCode = 7
+    versionName = "0.1.10"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -80,6 +80,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
   testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

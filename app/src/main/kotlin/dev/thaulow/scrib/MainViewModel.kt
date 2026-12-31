@@ -154,6 +154,7 @@ class MainViewModel(
     index -= 1
     value = entries[index].toTextFieldValue()
     lastCoalesceAt = 0L
+    hasPendingPersistence = true
     flushPendingSave()
   }
 
@@ -162,6 +163,7 @@ class MainViewModel(
     index += 1
     value = entries[index].toTextFieldValue()
     lastCoalesceAt = 0L
+    hasPendingPersistence = true
     flushPendingSave()
   }
 
