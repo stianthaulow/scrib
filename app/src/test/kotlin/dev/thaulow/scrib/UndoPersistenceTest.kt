@@ -31,7 +31,7 @@ class UndoPersistenceTest {
   val tmp = TemporaryFolder()
 
   private val noteRepo by lazy { NoteRepository(File(tmp.root, "note.txt")) }
-  private val undoRepo by lazy { UndoStackRepository(File(tmp.root, "undo.json")) }
+  private val undoRepo by lazy { UndoStackRepository(File(tmp.root, "undo")) }
 
   private val mainDispatcher = StandardTestDispatcher()
 
@@ -68,7 +68,7 @@ class UndoPersistenceTest {
       undo()
     }
     assertEquals("first", noteRepo.load())
-    assertEquals(1, undoRepo.load()?.index)
+    assertEquals(1, undoRepo.load(null)?.index)
   }
 
   @Test
@@ -78,7 +78,7 @@ class UndoPersistenceTest {
       redo()
     }
     assertEquals("second", noteRepo.load())
-    assertEquals(2, undoRepo.load()?.index)
+    assertEquals(2, undoRepo.load(null)?.index)
   }
 
   @Test
@@ -91,18 +91,26 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(UndoStackDto(UndoHistory(listOf(Snapshot("second", 1, 4))), 0), undoRepo.load())
+    assertEquals(UndoStackDto(UndoHistory(listOf(Snapshot("second", 1, 4))), 0), undoRepo.load(null))
   }
 
   @Test
   fun `clearing history removes old text from disk even when nothing was pending`() {
-    val undoFile = File(tmp.root, "undo.json")
+    fun filesWith(text: String) =
+      tmp.root.listFiles()!!.filter { file ->
+        listOf(Charsets.UTF_8, Charsets.UTF_16BE).any { text in file.readBytes().toString(it) }
+      }
     viewModelWithUnsavedEdits().apply {
       flushPendingSave()
-      assertTrue("first" in undoFile.readText())
+      for (name in listOf("undo.json", "undo.json.tmp", "undo.tmp", "note.txt.tmp")) {
+        File(tmp.root, name).writeText("first")
+      }
+      assertEquals(5, filesWith("first").size)
       clearHistory()
     }
-    assertFalse("first" in undoFile.readText())
+    assertEquals(emptyList<File>(), filesWith("first"))
+    assertEquals(setOf("note.txt", "undo"), tmp.root.list()!!.toSet())
+    assertEquals(listOf("second"), undoRepo.load(null)?.entries?.map { it.text })
     assertEquals("second", noteRepo.load())
   }
 
@@ -128,7 +136,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(listOf("first"), undoRepo.load()?.entries?.map { it.text })
+    assertEquals(listOf("first"), undoRepo.load(null)?.entries?.map { it.text })
   }
 
   @Test
@@ -156,5 +164,181 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
+  }
+
+  private fun restarted() = MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply { awaitInitialLoad() }
+
+  private fun MainViewModel.allTexts(): List<String> {
+    while (canUndo) undo()
+    return buildList {
+      add(value.text)
+      while (canRedo) {
+        redo()
+        add(value.text)
+      }
+    }
+  }
+
+  private fun writeLegacy(
+    vararg texts: String,
+    index: Int = texts.lastIndex,
+  ) {
+    val entries = texts.joinToString(",") { """{"text":"$it","cursorStart":1,"cursorEnd":2}""" }
+    File(tmp.root, "undo.json").writeText("""{"entries":[$entries],"index":$index}""")
+  }
+
+  @Test
+  fun `the old json history is converted on the first pause, without an edit`() {
+    noteRepo.save("two")
+    writeLegacy("one", "two", "three", index = 1)
+    restarted().apply {
+      assertEquals("two", value.text)
+      assertEquals(TextRange(1, 2), value.selection)
+      flushPendingSave()
+    }
+    assertEquals(setOf("note.txt", "undo"), tmp.root.list()!!.toSet())
+    restarted().apply {
+      assertEquals("two", value.text)
+      assertEquals(listOf("one", "two", "three"), allTexts())
+    }
+  }
+
+  @Test
+  fun `an old json history cannot override a newer note`() {
+    viewModelWithUnsavedEdits().flushPendingSave()
+    writeLegacy("one", "two")
+    assertEquals("second", restarted().value.text)
+    File(tmp.root, "undo").delete()
+    restarted().apply {
+      assertEquals("second", value.text)
+      assertEquals(listOf("one", "two", "second"), allTexts())
+    }
+  }
+
+  @Test
+  fun `history written by the old version after a downgrade is picked up again`() {
+    viewModelWithUnsavedEdits().flushPendingSave()
+    noteRepo.save("second, edited")
+    writeLegacy("second", "second, edited")
+    assertEquals(listOf("second", "second, edited"), restarted().allTexts())
+  }
+
+  @Test
+  fun `an unreadable history falls back to the note and is replaced on the next pause`() {
+    noteRepo.save("note")
+    File(tmp.root, "undo").writeText("old text")
+    restarted().apply {
+      assertEquals("note", value.text)
+      assertFalse(canUndo)
+      flushPendingSave()
+    }
+    assertEquals(listOf("note"), undoRepo.load(null)?.entries?.map { it.text })
+  }
+
+  @Test
+  fun `a note that cannot be saved leaves the history as it was`() {
+    viewModelWithUnsavedEdits().apply {
+      flushPendingSave()
+      replaceWith("third")
+      File(tmp.root, "note.txt.tmp").mkdir() // in the way of the temp file
+      flushPendingSave()
+    }
+    restarted().apply {
+      assertEquals("second", value.text)
+      assertEquals(listOf("", "first", "second"), allTexts())
+    }
+  }
+
+  @Test
+  fun `half a surrogate pair does not make note and history differ`() {
+    viewModelWithUnsavedEdits().apply {
+      replaceWith("\uD83D")
+      flushPendingSave()
+    }
+    restarted().apply {
+      assertEquals("\uD83D", value.text)
+      assertFalse(canRedo)
+      assertEquals(4, allTexts().size)
+    }
+  }
+
+  @Test
+  fun `a full history stays at the cap when the note is newer`() {
+    val texts = List(100) { "text $it" }
+    undoRepo.save(UndoStackDto(UndoHistory(texts.map { Snapshot(it, 0, 0) }), 99))
+    noteRepo.save("newer")
+    assertEquals(texts.drop(1) + "newer", restarted().allTexts())
+  }
+
+  /**
+   * Runs [change] on [before], then replays its save with a kill at every step. The note must be the
+   * old or the new one, and the history must be the old or the new one, or the old one plus the note.
+   */
+  private fun assertSurvivesKills(
+    before: () -> Unit,
+    change: MainViewModel.() -> Unit,
+  ) {
+    fun files() = tmp.root.listFiles()!!.associate { it.name to it.readBytes() }
+
+    fun restore(files: Map<String, ByteArray>) {
+      tmp.root.listFiles()!!.forEach { it.delete() }
+      files.forEach { (name, bytes) -> File(tmp.root, name).writeBytes(bytes) }
+    }
+    before()
+    val old = files()
+    val oldTexts = restarted().run { value.text to allTexts() }
+    restore(old)
+    restarted().change()
+    val new = files()
+    val newTexts = restarted().run { value.text to allTexts() }
+
+    val kills = mutableListOf(old)
+
+    fun replace(name: String) {
+      val bytes = new.getValue(name)
+      for (size in listOf(0, bytes.size / 2, bytes.size)) kills += kills.last() + ("$name.tmp" to bytes.copyOf(size))
+      kills += kills.last() - "$name.tmp" + (name to bytes)
+    }
+    replace("note.txt")
+    replace("undo")
+    kills += kills.last() - "undo.json"
+    kills.forEachIndexed { i, files ->
+      restore(files)
+      val (note, texts) = restarted().run { value.text to allTexts() }
+      assertEquals("kill $i", if (files["note.txt"].contentEquals(old["note.txt"])) oldTexts.first else newTexts.first, note)
+      assertTrue("kill $i: $texts", texts in listOf(oldTexts.second, newTexts.second, oldTexts.second + note))
+    }
+    assertEquals(new.keys, kills.last().keys)
+  }
+
+  private val savedByThisVersion = { viewModelWithUnsavedEdits().flushPendingSave() }
+
+  private val savedByOldVersion = {
+    noteRepo.save("second")
+    writeLegacy("", "first", "second")
+  }
+
+  @Test
+  fun `a kill while saving an edit loses nothing saved before`() {
+    val edit: MainViewModel.() -> Unit = {
+      replaceWith("third")
+      flushPendingSave()
+    }
+    assertSurvivesKills(savedByThisVersion, edit)
+    assertSurvivesKills(savedByOldVersion, edit)
+  }
+
+  @Test
+  fun `a kill while saving an undo or redo loses nothing`() {
+    assertSurvivesKills(savedByThisVersion) { undo() }
+    assertSurvivesKills(savedByOldVersion) { undo() }
+    assertSurvivesKills({ viewModelWithUnsavedEdits().undo() }) { redo() }
+  }
+
+  @Test
+  fun `a kill while converting or clearing the history loses nothing else`() {
+    assertSurvivesKills(savedByOldVersion) { flushPendingSave() }
+    assertSurvivesKills(savedByOldVersion) { clearHistory() }
+    assertSurvivesKills(savedByThisVersion) { clearHistory() }
   }
 }

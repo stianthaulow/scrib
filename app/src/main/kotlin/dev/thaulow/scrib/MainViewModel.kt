@@ -66,23 +66,37 @@ class MainViewModel(
   init {
     viewModelScope.launch {
       val loaded = withContext(Dispatchers.IO) { loadInitialState() }
-      if (hasLocalChanges || loaded == null) return@launch
+      if (hasLocalChanges) return@launch
       entries = loaded.entries
       index = loaded.index
       value = loaded.current.toTextFieldValue()
+      if (loaded.isNewEntry) pushSnapshotFromValue()
+      hasPendingPersistence = loaded.needsSave
     }
   }
 
-  private fun loadInitialState(): InitialState? {
-    val dto = undoRepo.load()
-    if (dto != null && dto.entries.isNotEmpty()) {
-      val loadedEntries = dto.entries
-      val loadedIndex = dto.index.coerceIn(0, loadedEntries.lastIndex)
-      return InitialState(loadedEntries, loadedIndex, loadedEntries[loadedIndex])
+  /**
+   * The note file is written before the history, so when a crash between the two leaves them
+   * different, the note is the newer one.
+   */
+  private fun loadInitialState(): InitialState {
+    val note = noteRepo.load()
+    val dto = undoRepo.load(note)
+    if (dto == null) {
+      val seed = Snapshot(note.orEmpty(), 0, 0)
+      return InitialState(UndoHistory(listOf(seed)), 0, seed, needsSave = true)
     }
-    val text = noteRepo.load()
-    val seed = Snapshot(text, 0, 0)
-    return InitialState(UndoHistory(listOf(seed)), 0, seed)
+    val (entries, index) = dto
+    val current = entries[index]
+    if (note == null || current.isSavedAs(note)) {
+      return InitialState(entries, index, current, needsSave = undoRepo.hasLegacyFiles())
+    }
+    // Cut short while saving an undo or a redo.
+    for (i in listOf(index - 1, index + 1)) {
+      val entry = entries.getOrNull(i) ?: continue
+      if (entry.isSavedAs(note)) return InitialState(entries, i, entry, needsSave = true)
+    }
+    return InitialState(entries, index, current.copy(text = note), needsSave = true, isNewEntry = true)
   }
 
   fun onValueChange(new: TextFieldValue) {
@@ -264,11 +278,12 @@ class MainViewModel(
     index = entries.lastIndex
   }
 
-  private fun persist(): Boolean {
-    val noteOk = runCatching { noteRepo.save(value.text) }.isSuccess
-    val undoOk = runCatching { undoRepo.save(UndoStackDto(entries, index)) }.isSuccess
-    return noteOk && undoOk
-  }
+  /** The history is only saved after its note, see [loadInitialState]. */
+  private fun persist(): Boolean =
+    runCatching {
+      noteRepo.save(value.text)
+      undoRepo.save(UndoStackDto(entries, index))
+    }.isSuccess
 
   private fun isShareHandled(key: String): Boolean = savedStateHandle.get<String>(LAST_HANDLED_SHARE_KEY) == key
 
@@ -276,6 +291,8 @@ class MainViewModel(
     val entries: UndoHistory,
     val index: Int,
     val current: Snapshot,
+    val needsSave: Boolean,
+    val isNewEntry: Boolean = false,
   )
 
   private companion object {

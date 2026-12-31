@@ -1,6 +1,7 @@
 package dev.thaulow.scrib.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -11,9 +12,9 @@ class NoteRepositoryTest {
   val tmp = TemporaryFolder()
 
   @Test
-  fun `load returns empty string when file does not exist`() {
+  fun `load returns null when file does not exist`() {
     val repo = NoteRepository(File(tmp.root, "note.txt"))
-    assertEquals("", repo.load())
+    assertNull(repo.load())
   }
 
   @Test

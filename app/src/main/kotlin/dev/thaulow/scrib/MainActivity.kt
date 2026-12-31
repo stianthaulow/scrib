@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
       initializer {
         MainViewModel(
           NoteRepository(File(filesDir, "scrib.txt")),
-          UndoStackRepository(File(filesDir, "scrib.undo.json")),
+          UndoStackRepository(File(filesDir, "scrib.undo")),
           createSavedStateHandle(),
         )
       }

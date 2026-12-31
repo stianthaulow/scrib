@@ -3,6 +3,9 @@ package dev.thaulow.scrib.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import kotlin.random.Random
 
 class UndoHistoryTest {
@@ -11,8 +14,13 @@ class UndoHistoryTest {
     actual: UndoHistory,
   ) {
     assertEquals(expected.size, actual.size)
-    assertEquals(expected, actual.iterator().asSequence().toList())
-    assertEquals(expected, expected.indices.map { actual[it] })
+    assertEquals(expected, actual.toList())
+  }
+
+  /** The history as it comes back from disk. */
+  private fun UndoHistory.reloaded(): UndoHistory {
+    val bytes = ByteArrayOutputStream().also { writeTo(DataOutputStream(it)) }.toByteArray()
+    return UndoHistory.readFrom(DataInputStream(bytes.inputStream()), bytes.size.toLong())
   }
 
   private fun historyOf(vararg texts: String) = UndoHistory(texts.map { Snapshot(it, 0, 0) })
@@ -47,15 +55,16 @@ class UndoHistoryTest {
     val random = Random(1)
     repeat(200) {
       val expected = mutableListOf(Snapshot("", 0, 0))
-      val actual = UndoHistory(expected)
+      var actual = UndoHistory(expected)
       repeat(60) {
         val index = random.nextInt(expected.size)
         val last = expected.last().text
         val from = random.nextInt(last.length + 1)
         val to = random.nextInt(from, last.length + 1)
-        val inserted = String(CharArray(random.nextInt(6)) { "ab\u00E5\uD83D\uDE00"[random.nextInt(5)] })
+        val length = if (random.nextInt(10) == 0) 300 else random.nextInt(6)
+        val inserted = String(CharArray(length) { "ab\u00E5\uD83D\uDE00"[random.nextInt(5)] })
         val edited = Snapshot(last.replaceRange(from, to, inserted), from, to)
-        when (random.nextInt(8)) {
+        when (random.nextInt(9)) {
           0 -> {
             while (expected.lastIndex > index) expected.removeAt(expected.lastIndex)
             actual.removeAfter(index)
@@ -76,6 +85,10 @@ class UndoHistoryTest {
           3 -> {
             expected[expected.lastIndex] = edited
             actual.replaceLast(edited)
+          }
+
+          4 -> {
+            actual = actual.reloaded()
           }
 
           else -> {
