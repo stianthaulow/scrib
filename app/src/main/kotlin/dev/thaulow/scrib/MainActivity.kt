@@ -32,6 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -240,16 +243,11 @@ private fun EditorScreen(viewModel: MainViewModel) {
   }
 
   val onCopy: () -> Unit = {
-    val v = viewModel.value
-    val text =
-      if (v.selection.collapsed) {
-        v.text
-      } else {
-        v.text.substring(v.selection.min, v.selection.max)
-      }
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    manager.setPrimaryClip(ClipData.newPlainText("Scrib", text))
+    manager.setPrimaryClip(ClipData.newPlainText("Scrib", viewModel.value.selectionOrAll()))
   }
+
+  val onShare: () -> Unit = { shareText(context, viewModel.value.selectionOrAll()) }
 
   val onReplace: () -> Unit = {
     val pasted = readClipboardAsText(context)
@@ -273,7 +271,13 @@ private fun EditorScreen(viewModel: MainViewModel) {
     modifier =
       Modifier
         .fillMaxSize()
-        .statusBarsPadding(),
+        .statusBarsPadding()
+        .onPreviewKeyEvent { event ->
+          if (!event.isShareShortcut()) return@onPreviewKeyEvent false
+          // Holding the keys repeats the key down; open one share sheet, not a stack of them.
+          if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onShare()
+          true
+        },
   ) {
     BasicTextField(
       value = viewModel.value,
@@ -299,6 +303,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
       onToggleKeyboard = onToggleKeyboard,
       onClear = viewModel::clear,
       onCopy = onCopy,
+      onShare = onShare,
       onReplace = onReplace,
       onAppend = onAppend,
       onUndo = viewModel::undo,

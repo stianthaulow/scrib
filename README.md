@@ -8,6 +8,7 @@ Works well for things like extracting a phone number from a wall of text: share 
 
 - **Share target**: receive text directly from any app, trailing URLs and surrounding quotation marks stripped automatically
 - **Clipboard actions**: append or replace note content from clipboard; copy selection or full text in one tap
+- **Share out**: swipe up off the Copy button, or press Ctrl+Shift+S, to send the selection or full text to another app
 - **Word selection**: select the word at the cursor in one tap
 - **Cursor navigation**: move left, right, up, down via bottom bar buttons
 - **Move lines**: swipe up off the Up button, or down off Down, to shift the current line

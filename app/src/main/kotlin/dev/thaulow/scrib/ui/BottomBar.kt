@@ -14,6 +14,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ fun BottomBar(
   onToggleKeyboard: () -> Unit,
   onClear: () -> Unit,
   onCopy: () -> Unit,
+  onShare: () -> Unit,
   onReplace: () -> Unit,
   onAppend: () -> Unit,
   onUndo: () -> Unit,
@@ -102,6 +106,14 @@ fun BottomBar(
         onInvoke = onCopy,
         icon = Icons.Filled.ContentCopy,
         interactionSource = interactionSources[2],
+        promoted =
+          PromotedAction(
+            label = "Share",
+            contentDescription = "Share note",
+            icon = Icons.Filled.Share,
+            direction = PromoteDirection.UP,
+            onInvoke = onShare,
+          ),
       ),
       BarButtonSpec(
         label = "Select word",
@@ -122,6 +134,7 @@ fun BottomBar(
           PromotedAction(
             label = "Move line up",
             contentDescription = "Move line up",
+            icon = Icons.Filled.ArrowUpward,
             direction = PromoteDirection.UP,
             onInvoke = onMoveLineUp,
           ),
@@ -177,6 +190,7 @@ fun BottomBar(
           PromotedAction(
             label = "Move line down",
             contentDescription = "Move line down",
+            icon = Icons.Filled.ArrowDownward,
             direction = PromoteDirection.DOWN,
             onInvoke = onMoveLineDown,
           ),
