@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
+import dev.thaulow.scrib.data.UndoHistory
 import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +91,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(UndoStackDto(listOf(Snapshot("second", 1, 4)), 0), undoRepo.load())
+    assertEquals(UndoStackDto(UndoHistory(listOf(Snapshot("second", 1, 4))), 0), undoRepo.load())
   }
 
   @Test
@@ -149,7 +150,7 @@ class UndoPersistenceTest {
     viewModelWithUnsavedEdits().apply {
       clearHistory()
       // Stands in for a load that read the file before it was cleared.
-      undoRepo.save(UndoStackDto(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0)), 1))
+      undoRepo.save(UndoStackDto(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))), 1))
       awaitInitialLoad()
       assertEquals("second", value.text)
       assertFalse(canUndo)

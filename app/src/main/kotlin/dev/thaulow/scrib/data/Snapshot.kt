@@ -11,6 +11,6 @@ data class Snapshot(
 
 @Serializable
 data class UndoStackDto(
-  val entries: List<Snapshot>,
+  @Serializable(with = UndoHistorySerializer::class) val entries: UndoHistory,
   val index: Int,
 )

@@ -34,6 +34,21 @@ class AtomicFileTest {
   }
 
   @Test
+  fun `a failed write keeps the old content and leaves no temp file`() {
+    val file = tmp.newFile("out.txt").also { it.writeText("old") }
+    val result =
+      runCatching {
+        file.writeAtomically { tmpFile ->
+          tmpFile.writeText("half")
+          error("disk full")
+        }
+      }
+    assertTrue(result.isFailure)
+    assertEquals("old", file.readText())
+    assertFalse(File(tmp.root, "out.txt.tmp").exists())
+  }
+
+  @Test
   fun `writeAtomically creates missing parent directories`() {
     val file = File(tmp.root, "nested/dir/out.txt")
     file.writeAtomically("nested")

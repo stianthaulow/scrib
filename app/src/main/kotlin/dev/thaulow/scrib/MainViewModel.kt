@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
+import dev.thaulow.scrib.data.UndoHistory
 import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +41,7 @@ class MainViewModel(
   val canUndo: Boolean get() = index > 0
   val canRedo: Boolean get() = index < entries.lastIndex
 
-  private var entries: MutableList<Snapshot> =
-    mutableListOf(Snapshot("", 0, 0))
+  private var entries = UndoHistory(listOf(Snapshot("", 0, 0)))
   private var index: Int = 0
   private var lastCoalesceAt: Long = 0L
   private var hasLocalChanges = false
@@ -76,13 +76,13 @@ class MainViewModel(
   private fun loadInitialState(): InitialState? {
     val dto = undoRepo.load()
     if (dto != null && dto.entries.isNotEmpty()) {
-      val loadedEntries = dto.entries.toMutableList()
+      val loadedEntries = dto.entries
       val loadedIndex = dto.index.coerceIn(0, loadedEntries.lastIndex)
       return InitialState(loadedEntries, loadedIndex, loadedEntries[loadedIndex])
     }
     val text = noteRepo.load()
     val seed = Snapshot(text, 0, 0)
-    return InitialState(mutableListOf(seed), 0, seed)
+    return InitialState(UndoHistory(listOf(seed)), 0, seed)
   }
 
   fun onValueChange(new: TextFieldValue) {
@@ -91,14 +91,14 @@ class MainViewModel(
     value = new
     if (!textChanged) {
       // cursor-only move: update current snapshot's cursor without a new history entry
-      entries[index] = Snapshot(new.text, new.selection.start, new.selection.end)
+      entries.moveCursor(index, new.selection.start, new.selection.end)
       hasPendingPersistence = true
       return
     }
     val now = System.currentTimeMillis()
     val coalesce = now - lastCoalesceAt < COALESCE_WINDOW_MS && index == entries.lastIndex
     if (coalesce) {
-      entries[index] = Snapshot(new.text, new.selection.start, new.selection.end)
+      entries.replaceLast(Snapshot(new.text, new.selection.start, new.selection.end))
     } else {
       pushSnapshotFromValue()
     }
@@ -178,7 +178,7 @@ class MainViewModel(
   fun clearHistory() {
     if (!canUndo && !canRedo) return
     hasLocalChanges = true // a late initial load must not bring the old history back
-    entries = mutableListOf(Snapshot(value.text, value.selection.start, value.selection.end))
+    entries = UndoHistory(listOf(Snapshot(value.text, value.selection.start, value.selection.end)))
     index = 0
     lastCoalesceAt = 0L
     hasPendingPersistence = true
@@ -255,27 +255,25 @@ class MainViewModel(
 
   private fun pushSnapshotFromValue() {
     // truncate redo tail
-    if (index < entries.lastIndex) {
-      while (entries.lastIndex > index) entries.removeAt(entries.lastIndex)
-    }
+    entries.removeAfter(index)
     entries.add(Snapshot(value.text, value.selection.start, value.selection.end))
     // cap
     while (entries.size > MAX_HISTORY) {
-      entries.removeAt(0)
+      entries.removeOldest()
     }
     index = entries.lastIndex
   }
 
   private fun persist(): Boolean {
     val noteOk = runCatching { noteRepo.save(value.text) }.isSuccess
-    val undoOk = runCatching { undoRepo.save(UndoStackDto(entries.toList(), index)) }.isSuccess
+    val undoOk = runCatching { undoRepo.save(UndoStackDto(entries, index)) }.isSuccess
     return noteOk && undoOk
   }
 
   private fun isShareHandled(key: String): Boolean = savedStateHandle.get<String>(LAST_HANDLED_SHARE_KEY) == key
 
   private data class InitialState(
-    val entries: MutableList<Snapshot>,
+    val entries: UndoHistory,
     val index: Int,
     val current: Snapshot,
   )
