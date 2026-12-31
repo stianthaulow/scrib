@@ -10,3 +10,4 @@ Features:
 - Clipboard actions: append, replace from clipboard, or copy the note or current selection in one tap
 - Share out: swipe up off the Copy button, or press Ctrl+Shift+S, to send the note or current selection to another app
 - Persistent undo: undo/redo history saved across restarts
+- Clear history: swipe down off the Clear button to remove all undo and redo steps, keeping the note

@@ -167,6 +167,17 @@ class MainViewModel(
     flushPendingSave()
   }
 
+  /** Drops every undo and redo step but keeps the note, and saves at once so no old text stays on disk. */
+  fun clearHistory() {
+    if (!canUndo && !canRedo) return
+    hasLocalChanges = true // a late initial load must not bring the old history back
+    entries = mutableListOf(Snapshot(value.text, value.selection.start, value.selection.end))
+    index = 0
+    lastCoalesceAt = 0L
+    hasPendingPersistence = true
+    flushPendingSave()
+  }
+
   fun moveCursor(delta: Int) {
     val len = value.text.length
     val sel = value.selection

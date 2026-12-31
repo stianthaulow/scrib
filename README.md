@@ -15,6 +15,7 @@ Works well for things like extracting a phone number from a wall of text: share 
 - **Quick Settings tile**: send clipboard text to the note straight from the shade
 - **Button previews**: hold a bar button to see what it does before letting go
 - **Persistent**: note and full undo history survive app restarts
+- **Clear history**: swipe down off the Clear button to remove all undo and redo steps, keeping the note
 
 
 <img src="docs/mockup-with-keyboard.png" alt="Scrib app screenshot" width="300" style="margin-top: 20px">
