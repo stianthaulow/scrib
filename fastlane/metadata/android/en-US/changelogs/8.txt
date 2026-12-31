@@ -1,0 +1,2 @@
+Share text back out: swipe up off the Copy button, or press Ctrl+Shift+S, to send the selection or the whole note to another app.
+Small icons now mark the buttons you can swipe.
