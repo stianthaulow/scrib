@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.UndoHistory
-import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,9 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
-private const val COALESCE_WINDOW_MS = 2000L
-private const val MAX_HISTORY = 100
-
 class MainViewModel(
   private val noteRepo: NoteRepository,
   private val undoRepo: UndoStackRepository,
@@ -38,13 +34,16 @@ class MainViewModel(
   var value by mutableStateOf(TextFieldValue("", TextRange.Zero))
     private set
 
-  val canUndo: Boolean get() = index > 0
-  val canRedo: Boolean get() = index < entries.lastIndex
+  /** Until the saved note has loaded there is nothing to edit, and every edit is ignored. */
+  var isLoaded by mutableStateOf(false)
+    private set
 
-  private var entries = UndoHistory(listOf(Snapshot("", 0, 0)))
-  private var index: Int = 0
-  private var lastCoalesceAt: Long = 0L
-  private var hasLocalChanges = false
+  var canUndo by mutableStateOf(false)
+    private set
+  var canRedo by mutableStateOf(false)
+    private set
+
+  private var history = UndoHistory(listOf(Snapshot("", 0, 0)))
   private var hasPendingPersistence = false
   private val _saveError = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
   val saveError: SharedFlow<Unit> = _saveError.asSharedFlow()
@@ -66,12 +65,11 @@ class MainViewModel(
   init {
     viewModelScope.launch {
       val loaded = withContext(Dispatchers.IO) { loadInitialState() }
-      if (hasLocalChanges) return@launch
-      entries = loaded.entries
-      index = loaded.index
-      value = loaded.current.toTextFieldValue()
-      if (loaded.isNewEntry) pushSnapshotFromValue()
+      history = loaded.history
+      value = history.current.toTextFieldValue()
+      onHistoryChange()
       hasPendingPersistence = loaded.needsSave
+      isLoaded = true
     }
   }
 
@@ -81,43 +79,18 @@ class MainViewModel(
    */
   private fun loadInitialState(): InitialState {
     val note = noteRepo.load()
-    val dto = undoRepo.load(note)
-    if (dto == null) {
-      val seed = Snapshot(note.orEmpty(), 0, 0)
-      return InitialState(UndoHistory(listOf(seed)), 0, seed, needsSave = true)
-    }
-    val (entries, index) = dto
-    val current = entries[index]
-    if (note == null || current.isSavedAs(note)) {
-      return InitialState(entries, index, current, needsSave = undoRepo.hasLegacyFiles())
-    }
-    // Cut short while saving an undo or a redo.
-    for (i in listOf(index - 1, index + 1)) {
-      val entry = entries.getOrNull(i) ?: continue
-      if (entry.isSavedAs(note)) return InitialState(entries, i, entry, needsSave = true)
-    }
-    return InitialState(entries, index, current.copy(text = note), needsSave = true, isNewEntry = true)
+    val saved = undoRepo.load(note)
+    val history = saved ?: UndoHistory(listOf(Snapshot(note.orEmpty(), 0, 0)))
+    val noteIsNewer = note != null && history.catchUpWith(note)
+    return InitialState(history, needsSave = saved == null || noteIsNewer || undoRepo.hasLegacyFiles())
   }
 
   fun onValueChange(new: TextFieldValue) {
-    hasLocalChanges = true
+    if (!isLoaded) return
     val textChanged = new.text != value.text
     value = new
-    if (!textChanged) {
-      // cursor-only move: update current snapshot's cursor without a new history entry
-      entries.moveCursor(index, new.selection.start, new.selection.end)
-      hasPendingPersistence = true
-      return
-    }
-    val now = System.currentTimeMillis()
-    val coalesce = now - lastCoalesceAt < COALESCE_WINDOW_MS && index == entries.lastIndex
-    if (coalesce) {
-      entries.replaceLast(Snapshot(new.text, new.selection.start, new.selection.end))
-    } else {
-      pushSnapshotFromValue()
-    }
-    lastCoalesceAt = now
-    hasPendingPersistence = true
+    if (textChanged) history.type(new.toSnapshot()) else history.moveCursor(new.selection.start, new.selection.end)
+    onHistoryChange()
   }
 
   fun handleSharedText(
@@ -170,32 +143,21 @@ class MainViewModel(
     setValueAndPush(TextFieldValue(combined, TextRange(combined.length)))
   }
 
-  fun undo() {
-    if (!canUndo) return
-    index -= 1
-    value = entries[index].toTextFieldValue()
-    lastCoalesceAt = 0L
-    hasPendingPersistence = true
-    flushPendingSave()
-  }
+  fun undo() = goTo(history.undo())
 
-  fun redo() {
-    if (!canRedo) return
-    index += 1
-    value = entries[index].toTextFieldValue()
-    lastCoalesceAt = 0L
-    hasPendingPersistence = true
+  fun redo() = goTo(history.redo())
+
+  private fun goTo(step: Snapshot?) {
+    value = step?.toTextFieldValue() ?: return
+    onHistoryChange()
     flushPendingSave()
   }
 
   /** Drops every undo and redo step but keeps the note, and saves at once so no old text stays on disk. */
   fun clearHistory() {
     if (!canUndo && !canRedo) return
-    hasLocalChanges = true // a late initial load must not bring the old history back
-    entries = UndoHistory(listOf(Snapshot(value.text, value.selection.start, value.selection.end)))
-    index = 0
-    lastCoalesceAt = 0L
-    hasPendingPersistence = true
+    history.clear()
+    onHistoryChange()
     flushPendingSave()
   }
 
@@ -261,38 +223,31 @@ class MainViewModel(
   }
 
   private fun setValueAndPush(new: TextFieldValue) {
+    if (!isLoaded) return
     value = new
-    pushSnapshotFromValue()
-    lastCoalesceAt = 0L
-    hasPendingPersistence = true
+    history.add(new.toSnapshot())
+    onHistoryChange()
   }
 
-  private fun pushSnapshotFromValue() {
-    // truncate redo tail
-    entries.removeAfter(index)
-    entries.add(Snapshot(value.text, value.selection.start, value.selection.end))
-    // cap
-    while (entries.size > MAX_HISTORY) {
-      entries.removeOldest()
-    }
-    index = entries.lastIndex
+  /** [history] is not Compose state, so this publishes what the bar shows of it. */
+  private fun onHistoryChange() {
+    canUndo = history.canUndo
+    canRedo = history.canRedo
+    hasPendingPersistence = true
   }
 
   /** The history is only saved after its note, see [loadInitialState]. */
   private fun persist(): Boolean =
     runCatching {
       noteRepo.save(value.text)
-      undoRepo.save(UndoStackDto(entries, index))
+      undoRepo.save(history)
     }.isSuccess
 
   private fun isShareHandled(key: String): Boolean = savedStateHandle.get<String>(LAST_HANDLED_SHARE_KEY) == key
 
-  private data class InitialState(
-    val entries: UndoHistory,
-    val index: Int,
-    val current: Snapshot,
+  private class InitialState(
+    val history: UndoHistory,
     val needsSave: Boolean,
-    val isNewEntry: Boolean = false,
   )
 
   private companion object {
@@ -302,6 +257,8 @@ class MainViewModel(
   }
 
   private fun normalize(s: String): String = if ('\r' in s) s.replace("\r\n", "\n").replace('\r', '\n') else s
+
+  private fun TextFieldValue.toSnapshot() = Snapshot(text, selection.start, selection.end)
 
   private fun Snapshot.toTextFieldValue(): TextFieldValue {
     val len = text.length

@@ -11,8 +11,3 @@ data class Snapshot(
   /** Whether [note] is what saving this text gives; half a surrogate pair is saved as '?'. */
   fun isSavedAs(note: String): Boolean = text == note || text.toByteArray().decodeToString() == note
 }
-
-data class UndoStackDto(
-  val entries: UndoHistory,
-  val index: Int,
-)

@@ -22,7 +22,7 @@ class UndoStackRepositoryTest {
   private fun stackOf(
     vararg texts: String,
     index: Int = texts.lastIndex,
-  ) = UndoStackDto(UndoHistory(texts.map { Snapshot(it, 1, 2) }), index)
+  ) = UndoHistory(texts.map { Snapshot(it, 1, 2) }, index)
 
   private fun writeLegacy(
     vararg texts: String,
@@ -39,18 +39,18 @@ class UndoStackRepositoryTest {
 
   @Test
   fun `save and load roundtrip preserves all fields`() {
-    val dto = UndoStackDto(UndoHistory(listOf(Snapshot("hello", 3, 3), Snapshot("hello world", 11, 4))), 0)
-    repo.save(dto)
-    assertEquals(dto, repo.load("hello"))
+    val saved = Contents(listOf(Snapshot("hello", 3, 3), Snapshot("hello world", 11, 4)), 0)
+    repo.save(UndoHistory(saved.steps, saved.undos))
+    assertEquals(saved, repo.load("hello")?.contents())
   }
 
   @Test
   fun `short, long, wide and incompressible texts survive a roundtrip`() {
     val noise = String(CharArray(5_000) { (it * 7919 % 65_536).toChar() })
     val long = "\uD83D\uDE00\u00E5\n\"\u201D".repeat(20_000)
-    val dto = stackOf("", "a", long, "x$long", "", noise, "$noise!", "\uD83D", "\uD83D\uDE00", "\uD83D\uDE01", long)
-    repo.save(dto)
-    assertEquals(dto, repo.load(long))
+    val history = stackOf("", "a", long, "x$long", "", noise, "$noise!", "\uD83D", "\uD83D\uDE00", "\uD83D\uDE01", long)
+    repo.save(history)
+    assertEquals(history.contents(), repo.load(long)?.contents())
   }
 
   @Test
@@ -109,7 +109,7 @@ class UndoStackRepositoryTest {
     fun load(
       vararg numbers: Int,
       format: Int = 0x53637201,
-    ): UndoStackDto? {
+    ): UndoHistory? {
       val body = ByteBuffer.allocate(4 + numbers.size * 4).putInt(format)
       numbers.forEach(body::putInt)
       val checksum = CRC32().apply { update(body.array()) }.value
@@ -119,7 +119,7 @@ class UndoStackRepositoryTest {
     // Index, count, then start, removed, cursor, length, bytes and data per entry.
     val ab = 'a'.code shl 16 or 'b'.code
     val first = intArrayOf(0, -1, 0, 0, 2, 4, ab)
-    assertEquals("abab", load(1, 2, *first, 2, 0, 0, 0, 2, 4, ab)?.entries?.last()?.text)
+    assertEquals("abab", load(1, 2, *first, 2, 0, 0, 0, 2, 4, ab)?.current?.text)
     assertNull("format", load(0, 1, *first, format = 0x53637202))
     assertNull("no entries", load(0, 0))
     assertNull("negative count", load(0, -1))
@@ -149,20 +149,21 @@ class UndoStackRepositoryTest {
   fun `reads the old json file and replaces it on save`() {
     val half = File(tmp.root, "undo.json.tmp").also { it.writeText("old text") }
     writeLegacy("line \\\"1\\\"\\n", "bl\u00E5b\u00E6r \uD83D\uDE00", "", index = 1)
-    val dto = UndoStackDto(UndoHistory(listOf("line \"1\"\n", "bl\u00E5b\u00E6r \uD83D\uDE00", "").map { Snapshot(it, 1, 2) }), 1)
+    val expected = stackOf("line \"1\"\n", "bl\u00E5b\u00E6r \uD83D\uDE00", "", index = 1).contents()
     assertTrue(repo.hasLegacyFiles())
-    assertEquals(dto, repo.load("bl\u00E5b\u00E6r \uD83D\uDE00"))
+    val history = repo.load("bl\u00E5b\u00E6r \uD83D\uDE00")!!
+    assertEquals(expected, history.contents())
     assertTrue("loading must not touch it", legacyFile.exists())
-    repo.save(dto)
+    repo.save(history)
     assertFalse(legacyFile.exists() || half.exists() || repo.hasLegacyFiles())
-    assertEquals(dto, repo.load(null))
+    assertEquals(expected, repo.load(null)?.contents())
   }
 
   @Test
   fun `an old json file that cannot be read is ignored`() {
     val whole = """{"entries":[{"text":"hi","cursorStart":2,"cursorEnd":2,"future":"x"}],"index":7}"""
     legacyFile.writeText(whole)
-    assertEquals("the index is kept in range", UndoStackDto(UndoHistory(listOf(Snapshot("hi", 2, 2))), 0), repo.load(null))
+    assertEquals("the index is kept in range", Contents(listOf(Snapshot("hi", 2, 2)), 0), repo.load(null)?.contents())
     for (size in whole.indices) {
       legacyFile.writeText(whole.take(size))
       assertNull("cut at $size", repo.load(null))
@@ -171,15 +172,15 @@ class UndoStackRepositoryTest {
     assertNull(repo.load(null))
     repo.save(stackOf("new"))
     legacyFile.writeText("not json {{{")
-    assertEquals(stackOf("new"), repo.load("something else"))
+    assertEquals(stackOf("new").contents(), repo.load("something else")?.contents())
   }
 
   @Test
   fun `with both files present the one that ends at the note is used`() {
     repo.save(stackOf("a", "new"))
     writeLegacy("a", "old")
-    assertEquals(stackOf("a", "new"), repo.load("new"))
-    assertEquals(stackOf("a", "old"), repo.load("old"))
+    assertEquals(stackOf("a", "new").contents(), repo.load("new")?.contents())
+    assertEquals(stackOf("a", "old").contents(), repo.load("old")?.contents())
   }
 
   @Test
@@ -187,6 +188,6 @@ class UndoStackRepositoryTest {
     writeLegacy("old")
     File(tmp.root, "undo.tmp").mkdir() // in the way of the temp file
     assertTrue(runCatching { repo.save(stackOf("new")) }.isFailure)
-    assertEquals(stackOf("old"), repo.load("old"))
+    assertEquals(stackOf("old").contents(), repo.load("old")?.contents())
   }
 }

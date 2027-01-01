@@ -6,26 +6,104 @@ import java.nio.ByteBuffer
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
+private const val MERGE_WINDOW_MS = 2000L
+private const val MAX_ENTRIES = 100
+
 /**
- * The undo stack, oldest first. Reads as a list of full snapshots, but keeps only what each one
- * changed from the one before, compressed when long, so a long note is not held once per entry.
+ * The undo and redo steps of the note, oldest first, and the one it is at now. Keeps only what each
+ * step changed from the one before, compressed when long, so a long note is not held once per step.
  */
-class UndoHistory(
-  snapshots: Iterable<Snapshot> = emptyList(),
-) : AbstractList<Snapshot>() {
+class UndoHistory private constructor(
+  private val clock: () -> Long,
+) {
   /** Every entry but the newest, which stays plain because typing keeps replacing it. */
   private val steps = ArrayList<Step>()
-  private var newest: Snapshot? = null
+  private lateinit var newest: Snapshot
   private var textBeforeNewest: String? = null
+  private var position = 0
 
-  init {
-    snapshots.forEach(::add)
+  /** When the current step was last typed in; null when the next edit must not be merged into it. */
+  private var lastTypedAt: Long? = null
+
+  /** At the newest of [snapshots] unless told otherwise. */
+  constructor(
+    snapshots: List<Snapshot>,
+    position: Int = snapshots.lastIndex,
+    clock: () -> Long = System::currentTimeMillis,
+  ) : this(clock) {
+    require(position in snapshots.indices)
+    newest = snapshots.first()
+    snapshots.drop(1).forEach(::append)
+    this.position = position
   }
 
-  override val size: Int get() = steps.size + if (newest == null) 0 else 1
+  val current: Snapshot get() = get(position)
+  val canUndo: Boolean get() = position > 0
+  val canRedo: Boolean get() = position < steps.size
 
-  override fun get(index: Int): Snapshot {
-    if (index == steps.size) newest?.let { return it }
+  /** Adds [snapshot] as a step of its own, in place of everything that could be redone. */
+  fun add(snapshot: Snapshot) {
+    if (canRedo) makeNewest(position)
+    append(snapshot)
+    while (steps.size >= MAX_ENTRIES) removeOldest()
+    position = steps.size
+    lastTypedAt = null
+  }
+
+  /** Like [add], but typing that follows closely on other typing stays in the same step. */
+  fun type(snapshot: Snapshot) {
+    val now = clock()
+    val last = lastTypedAt
+    if (last != null && now - last < MERGE_WINDOW_MS) newest = snapshot else add(snapshot)
+    lastTypedAt = now
+  }
+
+  /** Changes the cursor of the current step. */
+  fun moveCursor(
+    start: Int,
+    end: Int,
+  ) {
+    if (canRedo) {
+      steps[position] = steps[position].copy(cursorStart = start, cursorEnd = end)
+    } else {
+      newest = newest.copy(cursorStart = start, cursorEnd = end)
+    }
+  }
+
+  /** The step it moved to, or null when there is nothing to undo. */
+  fun undo(): Snapshot? = if (canUndo) moveTo(position - 1) else null
+
+  /** The step it moved to, or null when there is nothing to redo. */
+  fun redo(): Snapshot? = if (canRedo) moveTo(position + 1) else null
+
+  private fun moveTo(index: Int): Snapshot {
+    position = index
+    lastTypedAt = null
+    return current
+  }
+
+  /** Drops every step but the current one. */
+  fun clear() {
+    newest = current
+    steps.clear()
+    textBeforeNewest = null
+    position = 0
+    lastTypedAt = null
+  }
+
+  /**
+   * Makes [note] the current text, and returns whether it was not already: by an undo or a redo when
+   * that leads to it, or else as a new step.
+   */
+  fun catchUpWith(note: String): Boolean {
+    if (current.isSavedAs(note)) return false
+    val neighbour = listOf(position - 1, position + 1).firstOrNull { it in 0..steps.size && get(it).isSavedAs(note) }
+    if (neighbour != null) moveTo(neighbour) else add(current.copy(text = note))
+    return true
+  }
+
+  private fun get(index: Int): Snapshot {
+    if (index == steps.size) return newest
     val step = steps[index]
     var from = index
     while (!steps[from].isWhole) from--
@@ -34,38 +112,15 @@ class UndoHistory(
     return Snapshot(text.toString(), step.cursorStart, step.cursorEnd)
   }
 
-  fun add(snapshot: Snapshot) {
-    newest?.let {
-      steps.add(stepBetween(textBeforeNewest, it))
-      textBeforeNewest = it.text
-    }
+  private fun append(snapshot: Snapshot) {
+    steps.add(stepBetween(textBeforeNewest, newest))
+    textBeforeNewest = newest.text
     newest = snapshot
   }
 
-  fun replaceLast(snapshot: Snapshot) {
-    newest = snapshot
-  }
-
-  fun moveCursor(
-    index: Int,
-    start: Int,
-    end: Int,
-  ) {
-    if (index == steps.size) {
-      newest = newest?.copy(cursorStart = start, cursorEnd = end)
-    } else {
-      steps[index] = steps[index].copy(cursorStart = start, cursorEnd = end)
-    }
-  }
-
-  fun removeAfter(index: Int) {
-    if (index < lastIndex) makeNewest(index)
-  }
-
-  fun removeOldest() {
-    if (steps.size > 1) steps[1] = stepBetween(null, get(1))
-    if (steps.isEmpty()) newest = null else steps.removeAt(0)
-    if (steps.isEmpty()) textBeforeNewest = null
+  private fun removeOldest() {
+    steps[1] = stepBetween(null, get(1))
+    steps.removeAt(0)
   }
 
   private fun makeNewest(index: Int) {
@@ -76,9 +131,10 @@ class UndoHistory(
   }
 
   fun writeTo(out: DataOutput) {
-    out.writeInt(size)
+    out.writeInt(position)
+    out.writeInt(steps.size + 1)
     steps.forEach { it.writeTo(out) }
-    newest?.let { stepBetween(textBeforeNewest, it).writeTo(out) }
+    stepBetween(textBeforeNewest, newest).writeTo(out)
   }
 
   /**
@@ -122,9 +178,10 @@ class UndoHistory(
       input: DataInput,
       maxBytes: Long,
     ): UndoHistory {
-      val history = UndoHistory()
+      val history = UndoHistory(System::currentTimeMillis)
+      history.position = input.readInt()
       val count = input.readInt()
-      require(count > 0)
+      require(history.position in 0 until count)
       var textLength = 0L
       repeat(count) { i ->
         val start = input.readInt()

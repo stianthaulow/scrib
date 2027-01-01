@@ -3,15 +3,14 @@ package dev.thaulow.scrib
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewModelScope
+import dev.thaulow.scrib.data.Contents
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.UndoHistory
-import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
+import dev.thaulow.scrib.data.contents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -43,23 +42,10 @@ class UndoPersistenceTest {
   fun tearDown() = Dispatchers.resetMain()
 
   private fun viewModelWithUnsavedEdits() =
-    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+    restarted().apply {
       replaceWith("first")
       replaceWith("second")
     }
-
-  private fun MainViewModel.awaitInitialLoad() {
-    // The load is the last coroutine the view model starts, and reads the files on a real IO thread.
-    val load =
-      viewModelScope.coroutineContext.job.children
-        .last()
-    val deadline = System.nanoTime() + 5_000_000_000
-    while (!load.isCompleted) {
-      check(System.nanoTime() < deadline) { "Initial load did not finish" }
-      mainDispatcher.scheduler.runCurrent()
-      Thread.sleep(1)
-    }
-  }
 
   @Test
   fun `undo is saved without a further edit`() {
@@ -68,7 +54,7 @@ class UndoPersistenceTest {
       undo()
     }
     assertEquals("first", noteRepo.load())
-    assertEquals(1, undoRepo.load(null)?.index)
+    assertEquals(1, undoRepo.load(null)?.contents()?.undos)
   }
 
   @Test
@@ -78,7 +64,7 @@ class UndoPersistenceTest {
       redo()
     }
     assertEquals("second", noteRepo.load())
-    assertEquals(2, undoRepo.load(null)?.index)
+    assertEquals(2, undoRepo.load(null)?.contents()?.undos)
   }
 
   @Test
@@ -91,7 +77,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(UndoStackDto(UndoHistory(listOf(Snapshot("second", 1, 4))), 0), undoRepo.load(null))
+    assertEquals(Contents(listOf(Snapshot("second", 1, 4)), 0), undoRepo.load(null)?.contents())
   }
 
   @Test
@@ -110,15 +96,14 @@ class UndoPersistenceTest {
     }
     assertEquals(emptyList<File>(), filesWith("first"))
     assertEquals(setOf("note.txt", "undo"), tmp.root.list()!!.toSet())
-    assertEquals(listOf("second"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("second"), undoRepo.load(null)?.contents()?.texts)
     assertEquals("second", noteRepo.load())
   }
 
   @Test
   fun `cleared history stays gone after a restart`() {
     viewModelWithUnsavedEdits().clearHistory()
-    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
-      awaitInitialLoad()
+    restarted().apply {
       assertEquals("second", value.text)
       assertFalse(canUndo)
       assertFalse(canRedo)
@@ -136,7 +121,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(listOf("first"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("first"), undoRepo.load(null)?.contents()?.texts)
   }
 
   @Test
@@ -154,19 +139,38 @@ class UndoPersistenceTest {
   }
 
   @Test
-  fun `a late initial load does not bring cleared history back`() {
-    viewModelWithUnsavedEdits().apply {
+  fun `edits are ignored until the saved note has loaded`() {
+    viewModelWithUnsavedEdits().undo()
+    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+      onValueChange(TextFieldValue("typed"))
+      replaceWith("replaced")
+      append("appended")
+      clear()
+      undo()
       clearHistory()
-      // Stands in for a load that read the file before it was cleared.
-      undoRepo.save(UndoStackDto(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))), 1))
-      awaitInitialLoad()
-      assertEquals("second", value.text)
-      assertFalse(canUndo)
-      assertFalse(canRedo)
+      flushPendingSave()
+      assertEquals("", value.text)
+      assertFalse(isLoaded)
+      awaitInitialLoad(mainDispatcher)
+      assertTrue(isLoaded)
+      assertEquals("first", value.text)
+      assertEquals(listOf("", "first", "second"), allTexts())
     }
   }
 
-  private fun restarted() = MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply { awaitInitialLoad() }
+  @Test
+  fun `text shared before the note has loaded is kept for after it`() {
+    viewModelWithUnsavedEdits().flushPendingSave()
+    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+      handleSharedText("shared", key = "key")
+      awaitInitialLoad(mainDispatcher)
+      assertEquals("shared", pendingShare)
+      append(pendingShare!!)
+      assertEquals("second\n\nshared", value.text)
+    }
+  }
+
+  private fun restarted() = MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply { awaitInitialLoad(mainDispatcher) }
 
   private fun MainViewModel.allTexts(): List<String> {
     while (canUndo) undo()
@@ -232,7 +236,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       flushPendingSave()
     }
-    assertEquals(listOf("note"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("note"), undoRepo.load(null)?.contents()?.texts)
   }
 
   @Test
@@ -265,7 +269,7 @@ class UndoPersistenceTest {
   @Test
   fun `a full history stays at the cap when the note is newer`() {
     val texts = List(100) { "text $it" }
-    undoRepo.save(UndoStackDto(UndoHistory(texts.map { Snapshot(it, 0, 0) }), 99))
+    undoRepo.save(UndoHistory(texts.map { Snapshot(it, 0, 0) }))
     noteRepo.save("newer")
     assertEquals(texts.drop(1) + "newer", restarted().allTexts())
   }
@@ -284,6 +288,7 @@ class UndoPersistenceTest {
       tmp.root.listFiles()!!.forEach { it.delete() }
       files.forEach { (name, bytes) -> File(tmp.root, name).writeBytes(bytes) }
     }
+    restore(emptyMap())
     before()
     val old = files()
     val oldTexts = restarted().run { value.text to allTexts() }

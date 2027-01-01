@@ -348,14 +348,13 @@ private fun EditorScreen(viewModel: MainViewModel) {
     ClearHistoryDialog(
       onConfirm = {
         viewModel.clearHistory()
-        // Also recomposes the bar: canUndo and canRedo are not Compose state.
         confirmClearHistory = false
       },
       onDismiss = { confirmClearHistory = false },
     )
   }
 
-  if (pendingShare != null) {
+  if (pendingShare != null && viewModel.isLoaded) {
     val (dialogTitle, dialogBody) =
       when (pendingTextSource ?: TextSource.SHARE) {
         TextSource.TILE -> {
