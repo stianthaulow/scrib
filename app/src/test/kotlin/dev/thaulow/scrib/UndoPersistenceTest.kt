@@ -3,11 +3,12 @@ package dev.thaulow.scrib
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
+import dev.thaulow.scrib.data.Contents
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.UndoHistory
-import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
+import dev.thaulow.scrib.data.contents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -53,7 +54,7 @@ class UndoPersistenceTest {
       undo()
     }
     assertEquals("first", noteRepo.load())
-    assertEquals(1, undoRepo.load(null)?.index)
+    assertEquals(1, undoRepo.load(null)?.contents()?.undos)
   }
 
   @Test
@@ -63,7 +64,7 @@ class UndoPersistenceTest {
       redo()
     }
     assertEquals("second", noteRepo.load())
-    assertEquals(2, undoRepo.load(null)?.index)
+    assertEquals(2, undoRepo.load(null)?.contents()?.undos)
   }
 
   @Test
@@ -76,7 +77,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(UndoStackDto(UndoHistory(listOf(Snapshot("second", 1, 4))), 0), undoRepo.load(null))
+    assertEquals(Contents(listOf(Snapshot("second", 1, 4)), 0), undoRepo.load(null)?.contents())
   }
 
   @Test
@@ -95,7 +96,7 @@ class UndoPersistenceTest {
     }
     assertEquals(emptyList<File>(), filesWith("first"))
     assertEquals(setOf("note.txt", "undo"), tmp.root.list()!!.toSet())
-    assertEquals(listOf("second"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("second"), undoRepo.load(null)?.contents()?.texts)
     assertEquals("second", noteRepo.load())
   }
 
@@ -121,7 +122,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
-    assertEquals(listOf("first"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("first"), undoRepo.load(null)?.contents()?.texts)
   }
 
   @Test
@@ -143,7 +144,7 @@ class UndoPersistenceTest {
     viewModelWithUnsavedEdits().apply {
       clearHistory()
       // Stands in for a load that read the file before it was cleared.
-      undoRepo.save(UndoStackDto(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))), 1))
+      undoRepo.save(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))))
       awaitInitialLoad(mainDispatcher)
       assertEquals("second", value.text)
       assertFalse(canUndo)
@@ -217,7 +218,7 @@ class UndoPersistenceTest {
       assertFalse(canUndo)
       flushPendingSave()
     }
-    assertEquals(listOf("note"), undoRepo.load(null)?.entries?.map { it.text })
+    assertEquals(listOf("note"), undoRepo.load(null)?.contents()?.texts)
   }
 
   @Test
@@ -250,7 +251,7 @@ class UndoPersistenceTest {
   @Test
   fun `a full history stays at the cap when the note is newer`() {
     val texts = List(100) { "text $it" }
-    undoRepo.save(UndoStackDto(UndoHistory(texts.map { Snapshot(it, 0, 0) }), 99))
+    undoRepo.save(UndoHistory(texts.map { Snapshot(it, 0, 0) }))
     noteRepo.save("newer")
     assertEquals(texts.drop(1) + "newer", restarted().allTexts())
   }

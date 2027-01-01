@@ -12,8 +12,7 @@ import java.util.zip.CheckedInputStream
 import java.util.zip.CheckedOutputStream
 
 /**
- * [file] holds a format number, the current index, the entries (see [UndoHistory.writeTo]) and a
- * checksum of it all. Up to v0.3.0 it was JSON, in a file next to it that the first save removes.
+ * [file] holds a format number, the history (see [UndoHistory.writeTo]) and a checksum of it all. Up to v0.3.0 it was JSON, in a file next to it that the first save removes.
  */
 class UndoStackRepository(
   private val file: File,
@@ -27,43 +26,41 @@ class UndoStackRepository(
    * The saved history that ends up at [note], the text in the note file. The JSON goes first: it is
    * only there next to [file] when v0.3.0 has run since, or when the save replacing it was cut short.
    */
-  fun load(note: String?): UndoStackDto? {
+  fun load(note: String?): UndoHistory? {
     val saved = listOfNotNull(readLegacy(), read())
-    return saved.firstOrNull { note != null && it.entries[it.index].isSavedAs(note) } ?: saved.firstOrNull()
+    return saved.firstOrNull { note != null && it.current.isSavedAs(note) } ?: saved.firstOrNull()
   }
 
-  fun save(dto: UndoStackDto) {
+  fun save(history: UndoHistory) {
     file.writeAtomically { tmp ->
       val checksum = CRC32()
       DataOutputStream(CheckedOutputStream(tmp.outputStream().buffered(), checksum)).use { out ->
         out.writeInt(FORMAT)
-        out.writeInt(dto.index)
-        dto.entries.writeTo(out)
+        history.writeTo(out)
         out.writeLong(checksum.value)
       }
     }
     legacyFiles.forEach { check(it.delete() || !it.exists()) { "Could not delete $it" } }
   }
 
-  private fun read(): UndoStackDto? =
+  private fun read(): UndoHistory? =
     runCatching {
       val checksum = CRC32()
       DataInputStream(CheckedInputStream(file.inputStream().buffered(), checksum)).use { input ->
         require(input.readInt() == FORMAT)
-        val index = input.readInt()
-        val entries = UndoHistory.readFrom(input, maxBytes = file.length())
+        val history = UndoHistory.readFrom(input, maxBytes = file.length())
         val expected = checksum.value
-        require(input.readLong() == expected && input.read() == -1 && index in entries.indices)
-        UndoStackDto(entries, index)
+        require(input.readLong() == expected && input.read() == -1)
+        history
       }
     }.getOrNull()
 
   @OptIn(ExperimentalSerializationApi::class)
-  private fun readLegacy(): UndoStackDto? =
+  private fun readLegacy(): UndoHistory? =
     runCatching {
       val json = Json { ignoreUnknownKeys = true }
       val stack = legacyFile.inputStream().use { json.decodeFromStream(LegacyStack.serializer(), it) }
-      UndoStackDto(UndoHistory(stack.entries), stack.index.coerceIn(stack.entries.indices))
+      UndoHistory(stack.entries, stack.index.coerceIn(stack.entries.indices))
     }.getOrNull()
 
   @Serializable

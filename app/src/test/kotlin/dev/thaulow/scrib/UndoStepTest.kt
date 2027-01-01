@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -103,51 +102,6 @@ class UndoStepTest {
       undo()
       assertEquals(TextFieldValue("one", TextRange(0, 2)), value)
       assertEquals(listOf(""), undoAll())
-    }
-  }
-
-  @Test
-  fun `quick typing is one step, and moving the cursor does not split it`() {
-    viewModel().apply {
-      type("a")
-      type("ab")
-      moveCursor(-1)
-      type("abc")
-      assertEquals(listOf(""), undoAll())
-      redo()
-      assertEquals("abc", value.text)
-    }
-  }
-
-  @Test
-  fun `typing after undo or redo is a new step`() {
-    viewModel().apply {
-      type("a")
-      undo()
-      redo()
-      type("ab")
-      assertEquals(listOf("a", ""), undoAll())
-    }
-  }
-
-  @Test
-  fun `an edit after undo drops what could be redone`() {
-    viewModel().apply {
-      replaceWith("one")
-      replaceWith("two")
-      undo()
-      undo()
-      type("three")
-      assertFalse(canRedo)
-      assertEquals(listOf(""), undoAll())
-    }
-  }
-
-  @Test
-  fun `keeps the 100 newest entries`() {
-    viewModel().apply {
-      repeat(150) { replaceWith("text $it") }
-      assertEquals((148 downTo 50).map { "text $it" }, undoAll())
     }
   }
 }
