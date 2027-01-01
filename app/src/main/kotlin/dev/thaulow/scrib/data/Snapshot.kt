@@ -1,8 +1,5 @@
 package dev.thaulow.scrib.data
 
-import kotlinx.serialization.Serializable
-
-@Serializable // only to read the old JSON history
 data class Snapshot(
   val text: String,
   val cursorStart: Int,

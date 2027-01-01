@@ -10,10 +10,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.thaulow.scrib.data.NoteRepository
+import dev.thaulow.scrib.data.SavedNote
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.UndoHistory
-import dev.thaulow.scrib.data.UndoStackRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,8 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 class MainViewModel(
-  private val noteRepo: NoteRepository,
-  private val undoRepo: UndoStackRepository,
+  private val savedNote: SavedNote,
   private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
   var value by mutableStateOf(TextFieldValue("", TextRange.Zero))
@@ -64,25 +62,13 @@ class MainViewModel(
 
   init {
     viewModelScope.launch {
-      val loaded = withContext(Dispatchers.IO) { loadInitialState() }
+      val loaded = withContext(Dispatchers.IO) { savedNote.load() }
       history = loaded.history
       value = history.current.toTextFieldValue()
       onHistoryChange()
       hasPendingPersistence = loaded.needsSave
       isLoaded = true
     }
-  }
-
-  /**
-   * The note file is written before the history, so when a crash between the two leaves them
-   * different, the note is the newer one.
-   */
-  private fun loadInitialState(): InitialState {
-    val note = noteRepo.load()
-    val saved = undoRepo.load(note)
-    val history = saved ?: UndoHistory(listOf(Snapshot(note.orEmpty(), 0, 0)))
-    val noteIsNewer = note != null && history.catchUpWith(note)
-    return InitialState(history, needsSave = saved == null || noteIsNewer || undoRepo.hasLegacyFiles())
   }
 
   fun onValueChange(new: TextFieldValue) {
@@ -217,9 +203,9 @@ class MainViewModel(
 
   fun flushPendingSave() {
     if (!hasPendingPersistence) return
-    val success = runBlocking(Dispatchers.IO) { persist() }
-    hasPendingPersistence = false
-    if (!success) _saveError.tryEmit(Unit)
+    val saved = runBlocking(Dispatchers.IO) { runCatching { savedNote.save(history) }.isSuccess }
+    hasPendingPersistence = !saved
+    if (!saved) _saveError.tryEmit(Unit)
   }
 
   private fun setValueAndPush(new: TextFieldValue) {
@@ -236,19 +222,7 @@ class MainViewModel(
     hasPendingPersistence = true
   }
 
-  /** The history is only saved after its note, see [loadInitialState]. */
-  private fun persist(): Boolean =
-    runCatching {
-      noteRepo.save(value.text)
-      undoRepo.save(history)
-    }.isSuccess
-
   private fun isShareHandled(key: String): Boolean = savedStateHandle.get<String>(LAST_HANDLED_SHARE_KEY) == key
-
-  private class InitialState(
-    val history: UndoHistory,
-    val needsSave: Boolean,
-  )
 
   private companion object {
     const val PENDING_SHARE_KEY = "pending_share"
