@@ -34,7 +34,7 @@ class CutTest {
   private fun emptyViewModel() =
     MainViewModel(
       NoteRepository(File(tmp.root, "note.txt")),
-      UndoStackRepository(File(tmp.root, "undo.json")),
+      UndoStackRepository(File(tmp.root, "undo")),
       SavedStateHandle(),
     )
 
