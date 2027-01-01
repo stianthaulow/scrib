@@ -28,8 +28,8 @@ android {
     applicationId = "dev.thaulow.scrib"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "0.3.0"
+    versionCode = 10
+    versionName = "0.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
