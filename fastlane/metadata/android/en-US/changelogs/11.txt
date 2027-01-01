@@ -1,0 +1,3 @@
+Fixed: a failed save is now tried again the next time you leave the app.
+Fixed: edits made while the note was still loading could be lost or overwrite the note.
+Fixed: Undo could stay greyed out after reopening an empty note.
