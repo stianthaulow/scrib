@@ -3,8 +3,7 @@ package dev.thaulow.scrib
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
-import dev.thaulow.scrib.data.NoteRepository
-import dev.thaulow.scrib.data.UndoStackRepository
+import dev.thaulow.scrib.data.SavedNote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -17,7 +16,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CutTest {
@@ -32,12 +30,7 @@ class CutTest {
   @After
   fun tearDown() = Dispatchers.resetMain()
 
-  private fun emptyViewModel() =
-    MainViewModel(
-      NoteRepository(File(tmp.root, "note.txt")),
-      UndoStackRepository(File(tmp.root, "undo")),
-      SavedStateHandle(),
-    ).apply { awaitInitialLoad(mainDispatcher) }
+  private fun emptyViewModel() = MainViewModel(SavedNote(tmp.root), SavedStateHandle()).apply { awaitInitialLoad(mainDispatcher) }
 
   private fun viewModelWith(
     text: String,
