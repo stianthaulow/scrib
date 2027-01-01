@@ -5,8 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
-import dev.thaulow.scrib.data.NoteRepository
-import dev.thaulow.scrib.data.UndoStackRepository
+import dev.thaulow.scrib.data.SavedNote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -19,7 +18,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /** What each edit does to the note, and which edits are undo steps of their own. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -35,12 +33,7 @@ class UndoStepTest {
   @After
   fun tearDown() = Dispatchers.resetMain()
 
-  private fun unloadedViewModel() =
-    MainViewModel(
-      NoteRepository(File(tmp.root, "note.txt")),
-      UndoStackRepository(File(tmp.root, "undo")),
-      SavedStateHandle(),
-    )
+  private fun unloadedViewModel() = MainViewModel(SavedNote(tmp.root), SavedStateHandle())
 
   private fun viewModel() = unloadedViewModel().apply { awaitInitialLoad(mainDispatcher) }
 

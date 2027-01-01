@@ -49,13 +49,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import dev.thaulow.scrib.data.NoteRepository
-import dev.thaulow.scrib.data.UndoStackRepository
+import dev.thaulow.scrib.data.SavedNote
 import dev.thaulow.scrib.ui.BottomBar
 import dev.thaulow.scrib.ui.ClearHistoryDialog
 import dev.thaulow.scrib.ui.IncomingTextDialog
 import dev.thaulow.scrib.ui.ScribTheme
-import java.io.File
 
 class MainActivity : ComponentActivity() {
   companion object {
@@ -69,8 +67,7 @@ class MainActivity : ComponentActivity() {
     viewModelFactory {
       initializer {
         MainViewModel(
-          NoteRepository(File(filesDir, "scrib.txt")),
-          UndoStackRepository(File(filesDir, "scrib.undo")),
+          SavedNote(filesDir),
           createSavedStateHandle(),
         )
       }
