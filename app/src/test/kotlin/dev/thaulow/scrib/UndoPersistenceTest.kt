@@ -3,7 +3,6 @@ package dev.thaulow.scrib
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewModelScope
 import dev.thaulow.scrib.data.NoteRepository
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.UndoHistory
@@ -11,7 +10,6 @@ import dev.thaulow.scrib.data.UndoStackDto
 import dev.thaulow.scrib.data.UndoStackRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -47,19 +45,6 @@ class UndoPersistenceTest {
       replaceWith("first")
       replaceWith("second")
     }
-
-  private fun MainViewModel.awaitInitialLoad() {
-    // The load is the last coroutine the view model starts, and reads the files on a real IO thread.
-    val load =
-      viewModelScope.coroutineContext.job.children
-        .last()
-    val deadline = System.nanoTime() + 5_000_000_000
-    while (!load.isCompleted) {
-      check(System.nanoTime() < deadline) { "Initial load did not finish" }
-      mainDispatcher.scheduler.runCurrent()
-      Thread.sleep(1)
-    }
-  }
 
   @Test
   fun `undo is saved without a further edit`() {
@@ -118,7 +103,7 @@ class UndoPersistenceTest {
   fun `cleared history stays gone after a restart`() {
     viewModelWithUnsavedEdits().clearHistory()
     MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
-      awaitInitialLoad()
+      awaitInitialLoad(mainDispatcher)
       assertEquals("second", value.text)
       assertFalse(canUndo)
       assertFalse(canRedo)
@@ -159,14 +144,14 @@ class UndoPersistenceTest {
       clearHistory()
       // Stands in for a load that read the file before it was cleared.
       undoRepo.save(UndoStackDto(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))), 1))
-      awaitInitialLoad()
+      awaitInitialLoad(mainDispatcher)
       assertEquals("second", value.text)
       assertFalse(canUndo)
       assertFalse(canRedo)
     }
   }
 
-  private fun restarted() = MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply { awaitInitialLoad() }
+  private fun restarted() = MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply { awaitInitialLoad(mainDispatcher) }
 
   private fun MainViewModel.allTexts(): List<String> {
     while (canUndo) undo()
