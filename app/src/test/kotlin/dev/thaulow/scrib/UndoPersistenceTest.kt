@@ -254,6 +254,48 @@ class UndoPersistenceTest {
   }
 
   @Test
+  fun `a history that cannot be saved still saves the note, which is a step of its own after a restart`() {
+    viewModelWithUnsavedEdits().apply {
+      flushPendingSave()
+      replaceWith("third")
+      replaceWith("fourth")
+      File(tmp.root, "undo.tmp").mkdir() // in the way of the temp file
+      flushPendingSave()
+    }
+    assertEquals("fourth", noteRepo.load())
+    assertEquals(listOf("", "first", "second", "fourth"), restarted().allTexts())
+  }
+
+  @Test
+  fun `a history without its note is used as it is`() {
+    viewModelWithUnsavedEdits().undo()
+    File(tmp.root, "note.txt").delete()
+    restarted().apply {
+      assertEquals("first", value.text)
+      assertEquals(listOf("", "first", "second"), allTexts())
+    }
+  }
+
+  @Test
+  fun `only what differs from the files after loading is saved on the first pause`() {
+    fun savedWithoutAnEdit(): Boolean {
+      val viewModel = restarted()
+      tmp.root.listFiles()!!.forEach { it.delete() }
+      viewModel.flushPendingSave()
+      return tmp.root.list()!!.isNotEmpty()
+    }
+    assertTrue("nothing saved yet", savedWithoutAnEdit())
+    viewModelWithUnsavedEdits().flushPendingSave()
+    assertFalse("unchanged", savedWithoutAnEdit())
+    viewModelWithUnsavedEdits().flushPendingSave()
+    noteRepo.save("newer")
+    assertTrue("newer note", savedWithoutAnEdit())
+    viewModelWithUnsavedEdits().flushPendingSave()
+    File(tmp.root, "undo.json.tmp").writeText("old text")
+    assertTrue("half an old json file", savedWithoutAnEdit())
+  }
+
+  @Test
   fun `half a surrogate pair does not make note and history differ`() {
     viewModelWithUnsavedEdits().apply {
       replaceWith("\uD83D")
