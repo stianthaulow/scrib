@@ -42,7 +42,7 @@ class UndoPersistenceTest {
   fun tearDown() = Dispatchers.resetMain()
 
   private fun viewModelWithUnsavedEdits() =
-    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+    restarted().apply {
       replaceWith("first")
       replaceWith("second")
     }
@@ -103,8 +103,7 @@ class UndoPersistenceTest {
   @Test
   fun `cleared history stays gone after a restart`() {
     viewModelWithUnsavedEdits().clearHistory()
-    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
-      awaitInitialLoad(mainDispatcher)
+    restarted().apply {
       assertEquals("second", value.text)
       assertFalse(canUndo)
       assertFalse(canRedo)
@@ -140,15 +139,34 @@ class UndoPersistenceTest {
   }
 
   @Test
-  fun `a late initial load does not bring cleared history back`() {
-    viewModelWithUnsavedEdits().apply {
+  fun `edits are ignored until the saved note has loaded`() {
+    viewModelWithUnsavedEdits().undo()
+    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+      onValueChange(TextFieldValue("typed"))
+      replaceWith("replaced")
+      append("appended")
+      clear()
+      undo()
       clearHistory()
-      // Stands in for a load that read the file before it was cleared.
-      undoRepo.save(UndoHistory(listOf(Snapshot("old", 0, 0), Snapshot("older", 0, 0))))
+      flushPendingSave()
+      assertEquals("", value.text)
+      assertFalse(isLoaded)
       awaitInitialLoad(mainDispatcher)
-      assertEquals("second", value.text)
-      assertFalse(canUndo)
-      assertFalse(canRedo)
+      assertTrue(isLoaded)
+      assertEquals("first", value.text)
+      assertEquals(listOf("", "first", "second"), allTexts())
+    }
+  }
+
+  @Test
+  fun `text shared before the note has loaded is kept for after it`() {
+    viewModelWithUnsavedEdits().flushPendingSave()
+    MainViewModel(noteRepo, undoRepo, SavedStateHandle()).apply {
+      handleSharedText("shared", key = "key")
+      awaitInitialLoad(mainDispatcher)
+      assertEquals("shared", pendingShare)
+      append(pendingShare!!)
+      assertEquals("second\n\nshared", value.text)
     }
   }
 
@@ -270,6 +288,7 @@ class UndoPersistenceTest {
       tmp.root.listFiles()!!.forEach { it.delete() }
       files.forEach { (name, bytes) -> File(tmp.root, name).writeBytes(bytes) }
     }
+    restore(emptyMap())
     before()
     val old = files()
     val oldTexts = restarted().run { value.text to allTexts() }

@@ -355,7 +355,7 @@ private fun EditorScreen(viewModel: MainViewModel) {
     )
   }
 
-  if (pendingShare != null) {
+  if (pendingShare != null && viewModel.isLoaded) {
     val (dialogTitle, dialogBody) =
       when (pendingTextSource ?: TextSource.SHARE) {
         TextSource.TILE -> {

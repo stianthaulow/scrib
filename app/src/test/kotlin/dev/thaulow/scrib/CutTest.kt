@@ -24,9 +24,10 @@ class CutTest {
   @get:Rule
   val tmp = TemporaryFolder()
 
-  // Never advanced, so the view model's initial load can't race with the test's edits.
+  private val mainDispatcher = StandardTestDispatcher()
+
   @Before
-  fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+  fun setUp() = Dispatchers.setMain(mainDispatcher)
 
   @After
   fun tearDown() = Dispatchers.resetMain()
@@ -36,7 +37,7 @@ class CutTest {
       NoteRepository(File(tmp.root, "note.txt")),
       UndoStackRepository(File(tmp.root, "undo")),
       SavedStateHandle(),
-    )
+    ).apply { awaitInitialLoad(mainDispatcher) }
 
   private fun viewModelWith(
     text: String,

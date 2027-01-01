@@ -34,11 +34,14 @@ class MainViewModel(
   var value by mutableStateOf(TextFieldValue("", TextRange.Zero))
     private set
 
+  /** Until the saved note has loaded there is nothing to edit, and every edit is ignored. */
+  var isLoaded by mutableStateOf(false)
+    private set
+
   val canUndo: Boolean get() = history.canUndo
   val canRedo: Boolean get() = history.canRedo
 
   private var history = UndoHistory(listOf(Snapshot("", 0, 0)))
-  private var hasLocalChanges = false
   private var hasPendingPersistence = false
   private val _saveError = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
   val saveError: SharedFlow<Unit> = _saveError.asSharedFlow()
@@ -60,10 +63,10 @@ class MainViewModel(
   init {
     viewModelScope.launch {
       val loaded = withContext(Dispatchers.IO) { loadInitialState() }
-      if (hasLocalChanges) return@launch
       history = loaded.history
       value = history.current.toTextFieldValue()
       hasPendingPersistence = loaded.needsSave
+      isLoaded = true
     }
   }
 
@@ -80,7 +83,7 @@ class MainViewModel(
   }
 
   fun onValueChange(new: TextFieldValue) {
-    hasLocalChanges = true
+    if (!isLoaded) return
     val textChanged = new.text != value.text
     value = new
     if (textChanged) history.type(new.toSnapshot()) else history.moveCursor(new.selection.start, new.selection.end)
@@ -150,7 +153,6 @@ class MainViewModel(
   /** Drops every undo and redo step but keeps the note, and saves at once so no old text stays on disk. */
   fun clearHistory() {
     if (!canUndo && !canRedo) return
-    hasLocalChanges = true // a late initial load must not bring the old history back
     history.clear()
     hasPendingPersistence = true
     flushPendingSave()
@@ -218,6 +220,7 @@ class MainViewModel(
   }
 
   private fun setValueAndPush(new: TextFieldValue) {
+    if (!isLoaded) return
     value = new
     history.add(new.toSnapshot())
     hasPendingPersistence = true
