@@ -1,0 +1,3 @@
+Much smaller app: about 1.3 MB instead of 13.6 MB.
+Long notes use less memory and save faster.
+Fixed: if the app was stopped in the middle of saving, an older version of the note could come back.
