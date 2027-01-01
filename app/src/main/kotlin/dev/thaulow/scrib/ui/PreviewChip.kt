@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -57,37 +56,15 @@ internal val CHIP_SLIDE_OFFSET = 4.dp
 internal const val CHIP_MOVE_MS = 120
 internal val CHIP_MAX_WIDTH = 200.dp
 
-/** How far past a button's edge the finger has to travel before its promoted action takes over. */
-internal val PROMOTE_SWIPE_THRESHOLD = 24.dp
+/** How far past a button's edge the finger has to travel before its swipe action takes over. */
+internal val SWIPE_THRESHOLD = 24.dp
 
-/** Corner icon marking a button that has a promoted action. */
-private val PROMOTED_ICON_SIZE = 12.dp
-private val PROMOTED_ICON_INSET = 4.dp
-private const val PROMOTED_ICON_ALPHA = 0.35f
+/** Corner icon marking a button that has a swipe action. */
+private val SWIPE_ICON_SIZE = 12.dp
+private val SWIPE_ICON_INSET = 4.dp
+private const val SWIPE_ICON_ALPHA = 0.35f
 
-internal enum class PromoteDirection { UP, DOWN }
-
-/**
- * A second action reachable from the same button by swiping off it in [direction], rather than by
- * spending another slot in the bar.
- */
-internal data class PromotedAction(
-  val label: String,
-  val contentDescription: String,
-  val icon: ImageVector,
-  val direction: PromoteDirection,
-  val onInvoke: () -> Unit,
-)
-
-internal data class BarButtonSpec(
-  val label: String,
-  val contentDescription: String,
-  val enabled: Boolean,
-  val onInvoke: () -> Unit,
-  val icon: ImageVector,
-  val interactionSource: MutableInteractionSource,
-  val promoted: PromotedAction? = null,
-)
+internal enum class SwipeDirection { UP, DOWN }
 
 @Stable
 internal class BarBoundsState(
@@ -171,16 +148,16 @@ internal fun computeArmedZones(
  * The swipe has to leave the button *outward*, away from the bar — up from the top row, down from
  * the bottom row — so it can never be confused with sliding sideways to a neighbouring button.
  */
-internal fun isPromoted(
+internal fun isSwipedOff(
   rect: Rect,
-  direction: PromoteDirection,
+  direction: SwipeDirection,
   posY: Float,
   thresholdPx: Float,
 ): Boolean {
   if (rect.height <= 0f) return false
   return when (direction) {
-    PromoteDirection.UP -> posY < rect.top - thresholdPx
-    PromoteDirection.DOWN -> posY > rect.bottom + thresholdPx
+    SwipeDirection.UP -> posY < rect.top - thresholdPx
+    SwipeDirection.DOWN -> posY > rect.bottom + thresholdPx
   }
 }
 
@@ -188,27 +165,28 @@ internal fun isPromoted(
  * How far a swipe in [direction] has to go. With gesture navigation and no keyboard there is only
  * about [thresholdPx] below the bar, so a downward swipe must settle for half of what is there.
  */
-internal fun promoteThreshold(
-  direction: PromoteDirection,
+internal fun swipeThreshold(
+  direction: SwipeDirection,
   thresholdPx: Float,
   roomBelowPx: Float,
 ): Float =
   when (direction) {
-    PromoteDirection.UP -> thresholdPx
-    PromoteDirection.DOWN -> minOf(thresholdPx, roomBelowPx / 2f).coerceAtLeast(0f)
+    SwipeDirection.UP -> thresholdPx
+    SwipeDirection.DOWN -> minOf(thresholdPx, roomBelowPx / 2f).coerceAtLeast(0f)
   }
 
 @Composable
 internal fun BarButton(
-  spec: BarButtonSpec,
+  action: BarAction,
+  interactionSource: MutableInteractionSource,
   index: Int,
   bounds: BarBoundsState,
   modifier: Modifier = Modifier,
 ) {
   val indication = LocalIndication.current
   val rippleModifier =
-    if (spec.enabled) {
-      Modifier.indication(spec.interactionSource, indication)
+    if (action.enabled) {
+      Modifier.indication(interactionSource, indication)
     } else {
       Modifier
     }
@@ -217,23 +195,23 @@ internal fun BarButton(
       modifier
         .size(48.dp)
         .semantics(mergeDescendants = true) {
-          contentDescription = spec.contentDescription
+          contentDescription = action.contentDescription
           role = Role.Button
-          if (!spec.enabled) {
+          if (!action.enabled) {
             disabled()
           } else {
-            onClick(label = spec.label) {
-              spec.onInvoke()
+            onClick(label = action.label) {
+              action.onInvoke()
               true
             }
-            // The promoted action is only reachable by swiping, which a screen reader user
+            // The swipe action is only reachable by swiping, which a screen reader user
             // cannot perform on the bar; expose it as a custom action so it stays available.
-            val promoted = spec.promoted
-            if (promoted != null) {
+            val swipeAction = action.swipeAction
+            if (swipeAction != null) {
               customActions =
                 listOf(
-                  CustomAccessibilityAction(promoted.contentDescription) {
-                    promoted.onInvoke()
+                  CustomAccessibilityAction(swipeAction.contentDescription) {
+                    swipeAction.onInvoke()
                     true
                   },
                 )
@@ -244,26 +222,26 @@ internal fun BarButton(
     contentAlignment = Alignment.Center,
   ) {
     val tint =
-      if (spec.enabled) {
+      if (action.enabled) {
         LocalContentColor.current
       } else {
         LocalContentColor.current.copy(alpha = 0.38f)
       }
     Icon(
-      imageVector = spec.icon,
+      imageVector = action.icon,
       contentDescription = null,
       tint = tint,
     )
-    if (spec.promoted != null) {
+    if (action.swipeAction != null) {
       Icon(
-        imageVector = spec.promoted.icon,
+        imageVector = action.swipeAction.icon,
         contentDescription = null,
         modifier =
           Modifier
             .align(Alignment.TopEnd)
-            .padding(PROMOTED_ICON_INSET)
-            .size(PROMOTED_ICON_SIZE),
-        tint = LocalContentColor.current.copy(alpha = PROMOTED_ICON_ALPHA),
+            .padding(SWIPE_ICON_INSET)
+            .size(SWIPE_ICON_SIZE),
+        tint = LocalContentColor.current.copy(alpha = SWIPE_ICON_ALPHA),
       )
     }
   }
@@ -272,8 +250,8 @@ internal fun BarButton(
 @Composable
 internal fun PreviewChip(
   armedIdx: Int?,
-  armedPromoted: Boolean,
-  specs: List<BarButtonSpec>,
+  armedSwiped: Boolean,
+  actions: List<BarAction>,
   bounds: BarBoundsState,
   modifier: Modifier = Modifier,
 ) {
@@ -284,22 +262,22 @@ internal fun PreviewChip(
 
   // Held past disarm so the fade-out keeps the label it had rather than snapping.
   var lastIdx by remember { mutableStateOf<Int?>(null) }
-  var lastPromoted by remember { mutableStateOf(false) }
+  var lastSwiped by remember { mutableStateOf(false) }
   if (armedIdx != null) {
     lastIdx = armedIdx
-    lastPromoted = armedPromoted
+    lastSwiped = armedSwiped
   }
   val displayIdx = armedIdx ?: lastIdx
-  val displayPromoted = if (armedIdx != null) armedPromoted else lastPromoted
+  val displaySwiped = if (armedIdx != null) armedSwiped else lastSwiped
 
   val displayLabel: String
   val displayEnabled: Boolean
   val displayCenterX: Float
-  if (displayIdx != null && displayIdx in specs.indices && displayIdx in bounds.tightBounds.indices) {
-    val spec = specs[displayIdx]
+  if (displayIdx != null && displayIdx in actions.indices && displayIdx in bounds.tightBounds.indices) {
+    val action = actions[displayIdx]
     val rect = bounds.tightBounds[displayIdx]
-    displayLabel = if (displayPromoted) spec.promoted?.label ?: spec.label else spec.label
-    displayEnabled = spec.enabled
+    displayLabel = if (displaySwiped) action.swipeAction?.label ?: action.label else action.label
+    displayEnabled = action.enabled
     displayCenterX = rect.center.x
   } else {
     displayLabel = ""

@@ -9,26 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.ShortText
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardHide
-import androidx.compose.material.icons.filled.PostAdd
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,196 +29,47 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val TOP_ROW_SIZE = 6
-private const val BOTTOM_ROW_SIZE = 6
-private const val TOTAL_BUTTONS = TOP_ROW_SIZE + BOTTOM_ROW_SIZE
 private const val CHIP_SHOW_DELAY_MS = 200L
 
-private val ROW_INDICES: List<Int> =
-  List(TOP_ROW_SIZE) { 0 } + List(BOTTOM_ROW_SIZE) { 1 }
+/** A button in the bar: what a tap on it does, and optionally a second action reached by swiping off it. */
+internal data class BarAction(
+  val label: String,
+  val contentDescription: String,
+  val icon: ImageVector,
+  val onInvoke: () -> Unit,
+  val enabled: Boolean = true,
+  val swipeAction: SwipeAction? = null,
+)
+
+/**
+ * A second action reachable from the same button by swiping off it, away from the bar, rather than
+ * by spending another slot in the bar.
+ */
+internal data class SwipeAction(
+  val label: String,
+  val contentDescription: String,
+  val icon: ImageVector,
+  val onInvoke: () -> Unit,
+)
 
 @Composable
-fun BottomBar(
-  imeVisible: Boolean,
-  canUndo: Boolean,
-  canRedo: Boolean,
-  onToggleKeyboard: () -> Unit,
-  onClear: () -> Unit,
-  onClearHistory: () -> Unit,
-  onCut: () -> Unit,
-  onCopy: () -> Unit,
-  onShare: () -> Unit,
-  onReplace: () -> Unit,
-  onAppend: () -> Unit,
-  onUndo: () -> Unit,
-  onRedo: () -> Unit,
-  onMoveLeft: () -> Unit,
-  onMoveRight: () -> Unit,
-  onMoveUp: () -> Unit,
-  onMoveDown: () -> Unit,
-  onMoveLineUp: () -> Unit,
-  onMoveLineDown: () -> Unit,
-  onSelectWord: () -> Unit,
-  onSelectLine: () -> Unit,
+internal fun BottomBar(
+  topRow: List<BarAction>,
+  bottomRow: List<BarAction>,
   modifier: Modifier = Modifier,
 ) {
   val scope = rememberCoroutineScope()
 
-  val interactionSources =
-    remember { List(TOTAL_BUTTONS) { MutableInteractionSource() } }
-  val bounds = remember { BarBoundsState(ROW_INDICES) }
+  val actions = topRow + bottomRow
+  val bounds =
+    remember(topRow.size, bottomRow.size) {
+      BarBoundsState(List(topRow.size) { 0 } + List(bottomRow.size) { 1 })
+    }
+  val interactionSources = remember(bounds) { List(actions.size) { MutableInteractionSource() } }
 
-  val specs: List<BarButtonSpec> =
-    listOf(
-      BarButtonSpec(
-        label = "Replace with clipboard",
-        contentDescription = "Replace note with clipboard",
-        enabled = true,
-        onInvoke = onReplace,
-        icon = Icons.Filled.ContentPaste,
-        interactionSource = interactionSources[0],
-        promoted =
-          PromotedAction(
-            label = "Append clipboard",
-            contentDescription = "Append clipboard to note",
-            icon = Icons.Filled.PostAdd,
-            direction = PromoteDirection.UP,
-            onInvoke = onAppend,
-          ),
-      ),
-      BarButtonSpec(
-        label = "Cut to clipboard",
-        contentDescription = "Cut note to clipboard",
-        enabled = true,
-        onInvoke = onCut,
-        icon = Icons.Filled.ContentCut,
-        interactionSource = interactionSources[1],
-      ),
-      BarButtonSpec(
-        label = "Copy to clipboard",
-        contentDescription = "Copy note to clipboard",
-        enabled = true,
-        onInvoke = onCopy,
-        icon = Icons.Filled.ContentCopy,
-        interactionSource = interactionSources[2],
-        promoted =
-          PromotedAction(
-            label = "Share",
-            contentDescription = "Share note",
-            icon = Icons.Filled.Share,
-            direction = PromoteDirection.UP,
-            onInvoke = onShare,
-          ),
-      ),
-      BarButtonSpec(
-        label = "Select word",
-        contentDescription = "Select word",
-        enabled = true,
-        onInvoke = onSelectWord,
-        icon = Icons.Filled.SelectAll,
-        interactionSource = interactionSources[3],
-        promoted =
-          PromotedAction(
-            label = "Select line",
-            contentDescription = "Select line",
-            icon = Icons.AutoMirrored.Filled.ShortText,
-            direction = PromoteDirection.UP,
-            onInvoke = onSelectLine,
-          ),
-      ),
-      BarButtonSpec(
-        label = "Up",
-        contentDescription = "Move cursor up",
-        enabled = true,
-        onInvoke = onMoveUp,
-        icon = Icons.Filled.KeyboardArrowUp,
-        interactionSource = interactionSources[4],
-        promoted =
-          PromotedAction(
-            label = "Move line up",
-            contentDescription = "Move line up",
-            icon = Icons.Filled.ArrowUpward,
-            direction = PromoteDirection.UP,
-            onInvoke = onMoveLineUp,
-          ),
-      ),
-      BarButtonSpec(
-        label = if (imeVisible) "Hide keyboard" else "Show keyboard",
-        contentDescription = if (imeVisible) "Hide keyboard" else "Show keyboard",
-        enabled = true,
-        onInvoke = onToggleKeyboard,
-        icon = if (imeVisible) Icons.Filled.KeyboardHide else Icons.Filled.Keyboard,
-        interactionSource = interactionSources[5],
-      ),
-      BarButtonSpec(
-        label = "Clear",
-        contentDescription = "Clear note",
-        enabled = true,
-        onInvoke = onClear,
-        icon = Icons.Filled.Delete,
-        interactionSource = interactionSources[6],
-        promoted =
-          PromotedAction(
-            label = "Clear history",
-            contentDescription = "Clear undo history",
-            icon = Icons.Filled.History,
-            direction = PromoteDirection.DOWN,
-            onInvoke = onClearHistory,
-          ),
-      ),
-      BarButtonSpec(
-        label = "Undo",
-        contentDescription = "Undo",
-        enabled = canUndo,
-        onInvoke = onUndo,
-        icon = Icons.AutoMirrored.Filled.Undo,
-        interactionSource = interactionSources[7],
-      ),
-      BarButtonSpec(
-        label = "Redo",
-        contentDescription = "Redo",
-        enabled = canRedo,
-        onInvoke = onRedo,
-        icon = Icons.AutoMirrored.Filled.Redo,
-        interactionSource = interactionSources[8],
-      ),
-      BarButtonSpec(
-        label = "Left",
-        contentDescription = "Move cursor left",
-        enabled = true,
-        onInvoke = onMoveLeft,
-        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-        interactionSource = interactionSources[9],
-      ),
-      BarButtonSpec(
-        label = "Down",
-        contentDescription = "Move cursor down",
-        enabled = true,
-        onInvoke = onMoveDown,
-        icon = Icons.Filled.KeyboardArrowDown,
-        interactionSource = interactionSources[10],
-        promoted =
-          PromotedAction(
-            label = "Move line down",
-            contentDescription = "Move line down",
-            icon = Icons.Filled.ArrowDownward,
-            direction = PromoteDirection.DOWN,
-            onInvoke = onMoveLineDown,
-          ),
-      ),
-      BarButtonSpec(
-        label = "Right",
-        contentDescription = "Move cursor right",
-        enabled = true,
-        onInvoke = onMoveRight,
-        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-        interactionSource = interactionSources[11],
-      ),
-    )
-
-  val specsRef by rememberUpdatedState(specs)
+  val actionsRef by rememberUpdatedState(actions)
   var armedIdx by remember { mutableStateOf<Int?>(null) }
-  var armedPromoted by remember { mutableStateOf(false) }
+  var armedSwiped by remember { mutableStateOf(false) }
 
   Box(modifier = modifier.fillMaxWidth()) {
     Column(
@@ -245,7 +77,7 @@ fun BottomBar(
         Modifier
           .fillMaxWidth()
           .onGloballyPositioned { coords -> bounds.reportBar(coords) }
-          .pointerInput(Unit) {
+          .pointerInput(bounds) {
             awaitEachGesture {
               val down = awaitFirstDown(requireUnconsumed = false)
 
@@ -262,38 +94,38 @@ fun BottomBar(
 
               var current: Int? = null
               // Last button actually under the finger; survives the finger leaving the bar so we
-              // still know which button a swipe-off is promoting.
+              // still know which button is being swiped off.
               var anchor: Int? = null
-              var promoted = false
-              val promoteThresholdPx = PROMOTE_SWIPE_THRESHOLD.toPx()
+              var swiped = false
+              val fullThresholdPx = SWIPE_THRESHOLD.toPx()
               val pressByIdx = HashMap<Int, CompletableDeferred<Boolean>>()
               var chipShown = false
               var pendingShow: Job? = null
 
-              fun promotionAt(
+              fun isSwipedOffAt(
                 idx: Int?,
                 pos: Offset,
               ): Boolean {
                 if (idx == null) return false
-                val spec = specsRef[idx]
-                if (!spec.enabled) return false
-                val action = spec.promoted ?: return false
+                val action = actionsRef[idx]
+                if (!action.enabled || action.swipeAction == null) return false
+                val direction = if (bounds.rowIndex[idx] == 0) SwipeDirection.UP else SwipeDirection.DOWN
                 val rect = bounds.tightBounds.getOrNull(idx) ?: return false
-                val threshold = promoteThreshold(action.direction, promoteThresholdPx, bounds.roomBelowPx)
-                return isPromoted(rect, action.direction, pos.y, threshold)
+                val threshold = swipeThreshold(direction, fullThresholdPx, bounds.roomBelowPx)
+                return isSwipedOff(rect, direction, pos.y, threshold)
               }
 
               fun startPress(idx: Int?) {
                 if (idx == null) return
-                val s = specsRef[idx]
-                if (!s.enabled) return
+                if (!actionsRef[idx].enabled) return
+                val interactionSource = interactionSources[idx]
                 val press = PressInteraction.Press(Offset.Unspecified)
                 val end = CompletableDeferred<Boolean>()
                 pressByIdx[idx] = end
                 scope.launch {
-                  s.interactionSource.emit(press)
+                  interactionSource.emit(press)
                   val release = end.await()
-                  s.interactionSource.emit(
+                  interactionSource.emit(
                     if (release) PressInteraction.Release(press) else PressInteraction.Cancel(press),
                   )
                 }
@@ -318,7 +150,7 @@ fun BottomBar(
                     delay(CHIP_SHOW_DELAY_MS)
                     chipShown = true
                     armedIdx = current
-                    armedPromoted = promoted
+                    armedSwiped = swiped
                   }
 
                 while (true) {
@@ -327,9 +159,9 @@ fun BottomBar(
                     event.changes.firstOrNull { it.id == down.id } ?: continue
                   if (change.changedToUp()) {
                     val final = current
-                    if (final != null && specsRef[final].enabled) {
-                      val action = if (promoted) specsRef[final].promoted else null
-                      if (action != null) action.onInvoke() else specsRef[final].onInvoke()
+                    if (final != null && actionsRef[final].enabled) {
+                      val action = if (swiped) actionsRef[final].swipeAction else null
+                      if (action != null) action.onInvoke() else actionsRef[final].onInvoke()
                     }
                     endPress(current, cancel = false)
                     current = null
@@ -342,25 +174,25 @@ fun BottomBar(
                   val hit = hitTest(change.position)
                   if (hit != null) anchor = hit
                   // Only a finger that has left every zone can be swiping off the bar.
-                  val nextPromoted = hit == null && promotionAt(anchor, change.position)
-                  val next = if (nextPromoted) anchor else hit
+                  val nextSwiped = hit == null && isSwipedOffAt(anchor, change.position)
+                  val next = if (nextSwiped) anchor else hit
                   if (next != current) {
                     endPress(current, cancel = false)
                     current = next
                     startPress(next)
                   }
-                  if (nextPromoted != promoted) {
-                    promoted = nextPromoted
+                  if (nextSwiped != swiped) {
+                    swiped = nextSwiped
                     // The chip is the only signal that the button changed meaning, so show it
                     // straight away rather than waiting out the hold delay.
-                    if (nextPromoted) {
+                    if (nextSwiped) {
                       pendingShow.cancel()
                       chipShown = true
                     }
                   }
                   if (chipShown) {
                     armedIdx = current
-                    armedPromoted = promoted
+                    armedSwiped = swiped
                   }
                 }
               } finally {
@@ -368,36 +200,29 @@ fun BottomBar(
                 endPress(current, cancel = true)
                 armedIdx = null
                 chipShown = false
-                promoted = false
+                swiped = false
               }
             }
           },
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        for (i in 0 until TOP_ROW_SIZE) {
-          BarButton(spec = specs[i], index = i, bounds = bounds)
-        }
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        for (i in 0 until BOTTOM_ROW_SIZE) {
-          val idx = TOP_ROW_SIZE + i
-          BarButton(spec = specs[idx], index = idx, bounds = bounds)
+      for ((row, rowActions) in listOf(topRow, bottomRow).withIndex()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          for ((i, action) in rowActions.withIndex()) {
+            val idx = if (row == 0) i else topRow.size + i
+            BarButton(action = action, interactionSource = interactionSources[idx], index = idx, bounds = bounds)
+          }
         }
       }
     }
 
     PreviewChip(
       armedIdx = armedIdx,
-      armedPromoted = armedPromoted,
-      specs = specs,
+      armedSwiped = armedSwiped,
+      actions = actions,
       bounds = bounds,
       modifier = Modifier.align(Alignment.TopStart),
     )

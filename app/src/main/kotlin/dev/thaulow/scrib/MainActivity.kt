@@ -20,6 +20,26 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.ShortText
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardHide
+import androidx.compose.material.icons.filled.PostAdd
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -50,10 +70,12 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.thaulow.scrib.data.SavedNote
+import dev.thaulow.scrib.ui.BarAction
 import dev.thaulow.scrib.ui.BottomBar
 import dev.thaulow.scrib.ui.ClearHistoryDialog
 import dev.thaulow.scrib.ui.IncomingTextDialog
 import dev.thaulow.scrib.ui.ScribTheme
+import dev.thaulow.scrib.ui.SwipeAction
 
 class MainActivity : ComponentActivity() {
   companion object {
@@ -282,6 +304,130 @@ private fun EditorScreen(viewModel: MainViewModel) {
     }
   }
 
+  val topRow =
+    listOf(
+      BarAction(
+        label = "Replace with clipboard",
+        contentDescription = "Replace note with clipboard",
+        icon = Icons.Filled.ContentPaste,
+        onInvoke = onReplace,
+        swipeAction =
+          SwipeAction(
+            label = "Append clipboard",
+            contentDescription = "Append clipboard to note",
+            icon = Icons.Filled.PostAdd,
+            onInvoke = onAppend,
+          ),
+      ),
+      BarAction(
+        label = "Cut to clipboard",
+        contentDescription = "Cut note to clipboard",
+        icon = Icons.Filled.ContentCut,
+        onInvoke = onCut,
+      ),
+      BarAction(
+        label = "Copy to clipboard",
+        contentDescription = "Copy note to clipboard",
+        icon = Icons.Filled.ContentCopy,
+        onInvoke = onCopy,
+        swipeAction =
+          SwipeAction(
+            label = "Share",
+            contentDescription = "Share note",
+            icon = Icons.Filled.Share,
+            onInvoke = onShare,
+          ),
+      ),
+      BarAction(
+        label = "Select word",
+        contentDescription = "Select word",
+        icon = Icons.Filled.SelectAll,
+        onInvoke = viewModel::selectCurrentWord,
+        swipeAction =
+          SwipeAction(
+            label = "Select line",
+            contentDescription = "Select line",
+            icon = Icons.AutoMirrored.Filled.ShortText,
+            onInvoke = viewModel::selectCurrentLine,
+          ),
+      ),
+      BarAction(
+        label = "Up",
+        contentDescription = "Move cursor up",
+        icon = Icons.Filled.KeyboardArrowUp,
+        onInvoke = { textLayout?.let { viewModel.moveCursorToLine(-1, it) } },
+        swipeAction =
+          SwipeAction(
+            label = "Move line up",
+            contentDescription = "Move line up",
+            icon = Icons.Filled.ArrowUpward,
+            onInvoke = { viewModel.moveLine(-1) },
+          ),
+      ),
+      BarAction(
+        label = if (imeVisible) "Hide keyboard" else "Show keyboard",
+        contentDescription = if (imeVisible) "Hide keyboard" else "Show keyboard",
+        icon = if (imeVisible) Icons.Filled.KeyboardHide else Icons.Filled.Keyboard,
+        onInvoke = onToggleKeyboard,
+      ),
+    )
+
+  val bottomRow =
+    listOf(
+      BarAction(
+        label = "Clear",
+        contentDescription = "Clear note",
+        icon = Icons.Filled.Delete,
+        onInvoke = viewModel::clear,
+        swipeAction =
+          SwipeAction(
+            label = "Clear history",
+            contentDescription = "Clear undo history",
+            icon = Icons.Filled.History,
+            onInvoke = onClearHistory,
+          ),
+      ),
+      BarAction(
+        label = "Undo",
+        contentDescription = "Undo",
+        icon = Icons.AutoMirrored.Filled.Undo,
+        onInvoke = viewModel::undo,
+        enabled = viewModel.canUndo,
+      ),
+      BarAction(
+        label = "Redo",
+        contentDescription = "Redo",
+        icon = Icons.AutoMirrored.Filled.Redo,
+        onInvoke = viewModel::redo,
+        enabled = viewModel.canRedo,
+      ),
+      BarAction(
+        label = "Left",
+        contentDescription = "Move cursor left",
+        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+        onInvoke = { viewModel.moveCursor(-1) },
+      ),
+      BarAction(
+        label = "Down",
+        contentDescription = "Move cursor down",
+        icon = Icons.Filled.KeyboardArrowDown,
+        onInvoke = { textLayout?.let { viewModel.moveCursorToLine(1, it) } },
+        swipeAction =
+          SwipeAction(
+            label = "Move line down",
+            contentDescription = "Move line down",
+            icon = Icons.Filled.ArrowDownward,
+            onInvoke = { viewModel.moveLine(1) },
+          ),
+      ),
+      BarAction(
+        label = "Right",
+        contentDescription = "Move cursor right",
+        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        onInvoke = { viewModel.moveCursor(1) },
+      ),
+    )
+
   Column(
     modifier =
       Modifier
@@ -312,27 +458,8 @@ private fun EditorScreen(viewModel: MainViewModel) {
       onTextLayout = { textLayout = it },
     )
     BottomBar(
-      imeVisible = imeVisible,
-      canUndo = viewModel.canUndo,
-      canRedo = viewModel.canRedo,
-      onToggleKeyboard = onToggleKeyboard,
-      onClear = viewModel::clear,
-      onClearHistory = onClearHistory,
-      onCut = onCut,
-      onCopy = onCopy,
-      onShare = onShare,
-      onReplace = onReplace,
-      onAppend = onAppend,
-      onUndo = viewModel::undo,
-      onRedo = viewModel::redo,
-      onMoveLeft = { viewModel.moveCursor(-1) },
-      onMoveRight = { viewModel.moveCursor(1) },
-      onMoveUp = { textLayout?.let { viewModel.moveCursorToLine(-1, it) } },
-      onMoveDown = { textLayout?.let { viewModel.moveCursorToLine(1, it) } },
-      onMoveLineUp = { viewModel.moveLine(-1) },
-      onMoveLineDown = { viewModel.moveLine(1) },
-      onSelectWord = viewModel::selectCurrentWord,
-      onSelectLine = viewModel::selectCurrentLine,
+      topRow = topRow,
+      bottomRow = bottomRow,
       modifier =
         Modifier
           .navigationBarsPadding()
