@@ -38,8 +38,10 @@ class MainViewModel(
   var isLoaded by mutableStateOf(false)
     private set
 
-  val canUndo: Boolean get() = history.canUndo
-  val canRedo: Boolean get() = history.canRedo
+  var canUndo by mutableStateOf(false)
+    private set
+  var canRedo by mutableStateOf(false)
+    private set
 
   private var history = UndoHistory(listOf(Snapshot("", 0, 0)))
   private var hasPendingPersistence = false
@@ -65,6 +67,7 @@ class MainViewModel(
       val loaded = withContext(Dispatchers.IO) { loadInitialState() }
       history = loaded.history
       value = history.current.toTextFieldValue()
+      onHistoryChange()
       hasPendingPersistence = loaded.needsSave
       isLoaded = true
     }
@@ -87,7 +90,7 @@ class MainViewModel(
     val textChanged = new.text != value.text
     value = new
     if (textChanged) history.type(new.toSnapshot()) else history.moveCursor(new.selection.start, new.selection.end)
-    hasPendingPersistence = true
+    onHistoryChange()
   }
 
   fun handleSharedText(
@@ -146,7 +149,7 @@ class MainViewModel(
 
   private fun goTo(step: Snapshot?) {
     value = step?.toTextFieldValue() ?: return
-    hasPendingPersistence = true
+    onHistoryChange()
     flushPendingSave()
   }
 
@@ -154,7 +157,7 @@ class MainViewModel(
   fun clearHistory() {
     if (!canUndo && !canRedo) return
     history.clear()
-    hasPendingPersistence = true
+    onHistoryChange()
     flushPendingSave()
   }
 
@@ -223,6 +226,13 @@ class MainViewModel(
     if (!isLoaded) return
     value = new
     history.add(new.toSnapshot())
+    onHistoryChange()
+  }
+
+  /** [history] is not Compose state, so this publishes what the bar shows of it. */
+  private fun onHistoryChange() {
+    canUndo = history.canUndo
+    canRedo = history.canRedo
     hasPendingPersistence = true
   }
 

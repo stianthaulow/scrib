@@ -348,7 +348,6 @@ private fun EditorScreen(viewModel: MainViewModel) {
     ClearHistoryDialog(
       onConfirm = {
         viewModel.clearHistory()
-        // Also recomposes the bar: canUndo and canRedo are not Compose state.
         confirmClearHistory = false
       },
       onDismiss = { confirmClearHistory = false },

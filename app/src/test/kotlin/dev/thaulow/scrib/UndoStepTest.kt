@@ -1,5 +1,7 @@
 package dev.thaulow.scrib
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
@@ -33,12 +35,14 @@ class UndoStepTest {
   @After
   fun tearDown() = Dispatchers.resetMain()
 
-  private fun viewModel() =
+  private fun unloadedViewModel() =
     MainViewModel(
       NoteRepository(File(tmp.root, "note.txt")),
       UndoStackRepository(File(tmp.root, "undo")),
       SavedStateHandle(),
-    ).apply { awaitInitialLoad(mainDispatcher) }
+    )
+
+  private fun viewModel() = unloadedViewModel().apply { awaitInitialLoad(mainDispatcher) }
 
   private fun MainViewModel.type(text: String) = onValueChange(TextFieldValue(text, TextRange(text.length)))
 
@@ -102,6 +106,33 @@ class UndoStepTest {
       undo()
       assertEquals(TextFieldValue("one", TextRange(0, 2)), value)
       assertEquals(listOf(""), undoAll())
+    }
+  }
+
+  @Test
+  fun `compose sees what can be undone and redone change`() {
+    viewModel().apply {
+      // Only computed again when Compose state it read has changed, like a composable.
+      val shown by derivedStateOf { canUndo to canRedo }
+      assertEquals(false to false, shown)
+      replaceWith("one")
+      assertEquals(true to false, shown)
+      undo()
+      assertEquals(false to true, shown)
+      redo()
+      clearHistory()
+      assertEquals(false to false, shown)
+      type("one!")
+      assertEquals(true to false, shown)
+      clear()
+      flushPendingSave()
+    }
+    unloadedViewModel().apply {
+      val shown by derivedStateOf { canUndo to canRedo }
+      assertEquals(false to false, shown)
+      awaitInitialLoad(mainDispatcher)
+      assertEquals("", value.text)
+      assertEquals(true to false, shown)
     }
   }
 }
