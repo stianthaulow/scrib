@@ -3,12 +3,14 @@ package dev.thaulow.scrib
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import dev.thaulow.scrib.data.Contents
 import dev.thaulow.scrib.data.SavedNote
 import dev.thaulow.scrib.data.Snapshot
 import dev.thaulow.scrib.data.contents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -211,5 +213,23 @@ class UndoPersistenceTest {
       flushPendingSave()
     }
     assertEquals(0, tmp.root.list()!!.size)
+  }
+
+  @Test
+  fun `a failed save is reported and tried again on every pause until it succeeds`() {
+    val inTheWay = File(tmp.root, "scrib.txt.tmp/file")
+    viewModelWithUnsavedEdits().apply {
+      var errors = 0
+      viewModelScope.launch(Dispatchers.Unconfined) { saveError.collect { errors++ } }
+      inTheWay.mkdirs() // not empty, or the failed save would remove it
+      flushPendingSave()
+      assertEquals(1, errors)
+      flushPendingSave()
+      assertEquals(2, errors)
+      inTheWay.parentFile!!.deleteRecursively()
+      flushPendingSave()
+      assertEquals(2, errors)
+    }
+    assertEquals(Contents(steps, 2), saved())
   }
 }

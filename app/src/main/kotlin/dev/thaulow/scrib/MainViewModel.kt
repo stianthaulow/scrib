@@ -203,9 +203,9 @@ class MainViewModel(
 
   fun flushPendingSave() {
     if (!hasPendingPersistence) return
-    val success = runBlocking(Dispatchers.IO) { runCatching { savedNote.save(history) }.isSuccess }
-    hasPendingPersistence = false
-    if (!success) _saveError.tryEmit(Unit)
+    val saved = runBlocking(Dispatchers.IO) { runCatching { savedNote.save(history) }.isSuccess }
+    hasPendingPersistence = !saved
+    if (!saved) _saveError.tryEmit(Unit)
   }
 
   private fun setValueAndPush(new: TextFieldValue) {
